@@ -247,6 +247,12 @@
   .legend .l-feyn::before { background: var(--feyn); }
   .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; text-align: center; padding: 20px; }
   .empty[hidden] { display: none; }
+  .vbusy {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2; max-width: calc(100% - 24px);
+    padding: 6px 12px; border-radius: 999px; font-size: .82rem; pointer-events: none; text-align: center;
+    background: #2a2210; border: 1px solid #6b5a1f; color: #ffe9a8; box-shadow: 0 4px 14px rgba(0,0,0,.4);
+  }
+  .vbusy[hidden] { display: none; }
   @media (max-width: 479px) { .viewer { font-size: 13.5px; } :root { --row-h: 24px; } }
 
   footer { max-width: 1320px; margin: 0 auto; padding: 0 16px 26px; color: var(--muted); font-size: .8rem; text-align: center; }
@@ -417,6 +423,7 @@
           <div class="rows" id="rows"></div>
         </div>
         <div class="empty" id="empty">Computing the first digits…</div>
+        <div class="vbusy" id="vbusy" role="status" hidden></div>
       </div>
       <div class="viewer-foot">
         <span id="viewPos">–</span>
@@ -436,7 +443,7 @@
   <div class="dialog">
     <button class="btn close" id="helpClose" aria-label="Close help">Close</button>
     <h2 id="helpTitle">π Digit Explorer — help</h2>
-    <p>Pick how many digits to compute and press <b>Compute π</b>. The Chudnovsky series is summed with binary splitting using JavaScript BigInt. Large runs split the series across several Web Workers (one per CPU core), compute √10005 by Newton's method in another worker at the same time, merge the pieces, and convert to decimal in parallel. Ten extra guard digits are computed and dropped, and the result is checked against reference digits stored in the page.</p>
+    <p>Pick how many digits to compute, then press the yellow <b>Compute</b> button (choosing a size on its own doesn't start anything). The digit stream, search and digit list switch to the new digits when the run finishes. The Chudnovsky series is summed with binary splitting using JavaScript BigInt. Large runs split the series across several Web Workers (one per CPU core), compute √10005 by Newton's method in another worker at the same time, merge the pieces, and convert to decimal in parallel. Ten extra guard digits are computed and dropped, and the result is checked against reference digits stored in the page.</p>
     <h3>Keyboard</h3>
     <div class="keys">
       <span><kbd>?</kbd> <kbd>H</kbd></span><span>Show or hide this help</span>
@@ -680,6 +687,17 @@ self.onmessage = function (e) {
       w.hidden = false;
       w.innerHTML = `<strong>Heads up:</strong> 10 million digits takes about 5–15 seconds on a desktop and up to a minute on a phone, and uses several hundred MB of memory. You can cancel at any time.`;
     } else w.hidden = true;
+    // Choosing a size doesn't start a run: say so, and name the size on the button.
+    $("computeBtn").textContent = `Compute ${shortN(n)} digits`;
+    if (!run && digits && n !== digits.length) {
+      $("phaseText").textContent = `Press Compute to get ${fmt(n)} digits (now showing ${fmt(digits.length)})`;
+      $("pctText").textContent = "";
+    } else if (!run && digits) { $("phaseText").textContent = "Done"; }
+  }
+  function shortN(n) {
+    if (n >= 1e6 && n % 1e6 === 0) return n / 1e6 + "M";
+    if (n >= 1e3 && n % 1e3 === 0) return n / 1e3 + "K";
+    return fmt(n);
   }
   presets.forEach((b) => b.addEventListener("click", () => selectN(+b.dataset.n)));
   $("custom").addEventListener("input", () => {
@@ -784,6 +802,10 @@ self.onmessage = function (e) {
     }, 100);
     r.phaseStart = {};
     stream.computeStarted(n, r.start);
+    if (digits) {
+      $("vbusy").hidden = false;
+      $("vbusy").textContent = `Computing ${fmt(n)} digits… showing the previous ${fmt(digits.length)} until it finishes`;
+    }
 
     if (n >= PREVIEW_FROM) startPreview(r);
     const job = n >= PARALLEL_FROM ? computeParallel(r) : computeSingle(r);
@@ -922,6 +944,7 @@ self.onmessage = function (e) {
   }
 
   function stopRun(r) {
+    $("vbusy").hidden = true;
     clearInterval(r.tick);
     r.pools.forEach((p) => p.terminate());
     if (r.preview) { r.preview.terminate(); r.preview = null; }
@@ -1034,7 +1057,8 @@ self.onmessage = function (e) {
     const box = $("streamBox"), cv = $("streamCanvas"), ctx = cv.getContext("2d", { alpha: false });
     const ONLY = [...Array(10)].map((_, d) => new RegExp(`[^${d}]`, "g"));
     const RAINBOW = ["#ff5a6a", "#ff9f43", "#ffd24d", "#a3ff4d", "#3ddc84", "#3de0d0", "#4cb8ff", "#7d8bff", "#c77dff", "#ff7dd6"];
-    let src = "", complete = false, pos = 0, speed = 10000, playing = !reduceMotion.matches, calm = reduceMotion.matches, rainbow = false;
+    // Reduced motion doesn't stop the stream: it starts in calm mode, which steps a page per second.
+    let src = "", complete = false, pos = 0, speed = 10000, playing = true, userPaused = false, calm = reduceMotion.matches, rainbow = false;
     let W = 0, H = 0, cw = 9, lh = 18, fs = 15, cols = 40, rows = 10, raf = 0, lastT = 0, lastStep = 0, lastHud = 0;
     let computing = null;          // { n, start } while a run is going
     let finalMs = 0;
@@ -1100,7 +1124,22 @@ self.onmessage = function (e) {
         ctx.fillStyle = "#00ff00";
         if (col < cols) ctx.fillRect(x0 + col * cw, y0 + rr * lh, cw * 0.9, lh - 3);
       }
+      // Say why nothing is moving.
+      if (!playing) {
+        const atEnd = complete && pos >= src.length;
+        banner(atEnd ? `All ${fmt(src.length)} digits shown — press Restart to see them again` : "❚❚ Paused — click here or press P to play");
+      }
       updateHud();
+    }
+    function banner(text) {
+      ctx.font = `600 ${fs}px ${getComputedStyle(document.documentElement).getPropertyValue("--mono")}`;
+      const w = Math.min(W - 20, ctx.measureText(text).width + 28), h = lh + 14;
+      const x = (W - w) / 2, y = H - h - 12;
+      ctx.fillStyle = "rgba(0, 0, 0, .85)"; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = "#00ff00"; ctx.lineWidth = 1; ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
+      ctx.fillStyle = "#00ff00"; ctx.textAlign = "center";
+      ctx.fillText(text, W / 2, y + 7, w - 20);
+      ctx.textAlign = "start";
     }
     function updateHud(force) {
       const now = performance.now();
@@ -1133,13 +1172,13 @@ self.onmessage = function (e) {
     function toggle() {
       if (!src) return;
       if (!playing && pos >= src.length && complete) pos = 0;
-      playing = !playing; lastT = 0; lastStep = 0; syncPlay(); schedule();
+      playing = !playing; userPaused = !playing; lastT = 0; lastStep = 0; syncPlay(); draw(); schedule();
     }
     new ResizeObserver(() => resize()).observe(cv);
     document.addEventListener("fullscreenchange", () => setTimeout(resize, 50));
     cv.addEventListener("click", toggle);
     $("sPlay").addEventListener("click", toggle);
-    $("sRestart").addEventListener("click", () => { pos = 0; if (src) playing = true; lastT = 0; syncPlay(); schedule(); });
+    $("sRestart").addEventListener("click", () => { pos = 0; if (src) { playing = true; userPaused = false; } lastT = 0; lastStep = 0; syncPlay(); schedule(); });
     $("sSpeed").addEventListener("change", () => setSpeed(+$("sSpeed").value));
     const step = (d) => setSpeed(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(speed) + d))]);
     $("sSlower").addEventListener("click", () => step(-1));
@@ -1160,8 +1199,8 @@ self.onmessage = function (e) {
       computeStarted(n, start) {
         computing = { n, start };
         src = ""; complete = false; pos = 0;
-        if (!calm) playing = true;
-        schedule();
+        if (!userPaused) playing = true;
+        syncPlay(); schedule();
       },
       computeEnded() {
         computing = null;
@@ -1173,8 +1212,8 @@ self.onmessage = function (e) {
         const keep = src && s.startsWith(src.slice(0, 1000)) ? pos : 0;
         src = s; complete = !!isFinal; pos = keep;
         if (isFinal) { computing = null; finalMs = ms || 0; }
-        if (!calm && !reduceMotion.matches) playing = true;
-        lastT = 0; syncPlay(); updateHud(true); schedule();
+        if (!userPaused) playing = true;
+        lastT = 0; lastStep = 0; syncPlay(); updateHud(true); draw(); schedule();
       }
     };
   })();
