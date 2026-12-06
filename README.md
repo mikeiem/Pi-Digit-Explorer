@@ -52,6 +52,7 @@ JavaScript `BigInt` in Chrome, Edge and Node (the V8 engine) is capped at 2³⁰
 | `K` | Colour each digit |
 | `M` | Calm mode |
 | `Z` | Full screen stream |
+| `X` | Hide or show the stream, to give the digit list more room |
 | `?` | Help |
 
 If your device has **Reduce motion** turned on, the stream starts in calm mode and steps one page per second instead of scrolling.

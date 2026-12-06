@@ -89,7 +89,7 @@
   @media (max-width: 959px) {
     .side, .explore { display: contents; }
     #cardCompute { order: 1; } #cardStream { order: 2; } #cardSearch { order: 3; }
-    #cardView { order: 4; } #cardFreq { order: 5; }
+    #cardView { order: 4; } #cardFreq { order: 5; } #foot { order: 6; }
   }
   .card {
     background: linear-gradient(180deg, var(--panel2), var(--panel));
@@ -176,8 +176,11 @@
     background: #020802; border-top: 1px solid #143214;
   }
   .hud b { color: var(--lime); font-weight: 600; }
-  .scontrols { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
-  .scontrols .btn { min-height: 40px; padding: 6px 12px; font-size: .88rem; }
+  .cardhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+  .cardhead h2 { margin: 0; flex: 1 0 auto; }
+  .scontrols { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .scontrols .btn { min-height: 38px; padding: 4px 11px; font-size: .86rem; }
+  .stream-box[hidden] { display: none; }
   .scontrols label { display: flex; align-items: center; gap: 6px; font-size: .84rem; color: var(--muted); }
   .scontrols select {
     min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #0b1228; padding: 4px 8px; color-scheme: dark;
@@ -195,33 +198,38 @@
   .chi { margin-top: 8px; font-size: .8rem; color: var(--muted); }
 
   /* ── Search ── */
-  .searchrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  .stools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .searchrow { display: flex; gap: 8px; flex: 1 1 250px; min-width: 0; }
   .searchrow input {
-    flex: 1 1 180px; min-width: 0; min-height: 44px; padding: 8px 12px; border-radius: 10px;
+    flex: 1 1 140px; min-width: 0; min-height: 42px; padding: 8px 12px; border-radius: 10px;
     border: 1px solid var(--line); background: #0b1228; font-family: var(--mono); font-size: 1rem;
   }
   .searchrow input:focus { border-color: var(--accent); outline: none; }
-  .bday { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: .84rem; color: var(--muted); }
+  .searchrow .btn { flex: none; min-height: 42px; }
+  .bday { display: flex; gap: 6px; align-items: center; font-size: .84rem; color: var(--muted); }
   .bday input, .bday select {
     min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #0b1228; padding: 4px 8px;
     color-scheme: dark;
   }
-  .result { margin-top: 10px; font-size: .9rem; min-height: 1.4em; }
+  .result { margin-top: 8px; font-size: .9rem; min-height: 1.4em; }
   .result b { color: var(--accent); font-variant-numeric: tabular-nums; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chips:empty { display: none; }
   .chip {
     min-height: 34px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
     background: #0e1630; font-family: var(--mono); font-size: .82rem;
   }
   .chip[aria-current="true"] { border-color: var(--accent); color: var(--accent); }
-  .nav { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .nav { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .nav .btn { min-height: 40px; padding: 6px 12px; font-size: .88rem; }
-  .nav .goto { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+  .nav .goto { display: flex; gap: 6px; align-items: center; }
   .nav .goto input {
-    width: 9em; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #0b1228;
+    width: 10em; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #0b1228;
     padding: 4px 8px; font-family: var(--mono);
   }
-  @media (max-width: 560px) { .nav .goto { margin-left: 0; width: 100%; } .nav .goto input { flex: 1; } }
+  @media (max-width: 560px) {
+    .nav .goto, .bday { width: 100%; } .nav .goto input, .bday input { flex: 1; }
+  }
 
   /* ── Digit viewer ── */
   .viewer-wrap { position: relative; }
@@ -255,8 +263,8 @@
   .vbusy[hidden] { display: none; }
   @media (max-width: 479px) { .viewer { font-size: 13.5px; } :root { --row-h: 24px; } }
 
-  footer { max-width: 1320px; margin: 0 auto; padding: 0 16px 26px; color: var(--muted); font-size: .8rem; text-align: center; }
-  footer a { color: var(--blue); }
+  #foot { color: var(--muted); font-size: .78rem; text-align: center; padding: 0 8px 10px; }
+  #foot a { color: var(--blue); }
 
   /* ── Help overlay ── */
   .overlay {
@@ -277,6 +285,30 @@
   }
   .dialog h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 16px 0 8px; }
   .dialog .close { float: right; }
+
+  /* ── Desktop: fit the window, never scroll the page ──
+     The left column scrolls on its own; the digit list fills whatever height is left on the right. */
+  @media (min-width: 960px) and (min-height: 560px) {
+    body { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
+    .top { flex: none; width: 100%; padding-top: 8px; padding-bottom: 6px; }
+    main { flex: 1; min-height: 0; width: 100%; grid-template-rows: minmax(0, 1fr); align-items: stretch; padding-bottom: 12px; gap: 12px; }
+    .side {
+      min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+      padding-right: 6px; margin-right: -6px; gap: 12px;
+      scrollbar-width: thin; scrollbar-color: #2c3a64 transparent;
+    }
+    .explore { display: flex; flex-direction: column; min-height: 0; gap: 12px; }
+    .card { padding: 12px 14px; }
+    #cardStream, #cardSearch { flex: none; }
+    .stream-box canvas { height: clamp(110px, 20vh, 300px); }
+    .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #2c3a64 transparent; padding-bottom: 2px; }
+    .chip { flex: none; }
+    #cardView { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    #cardView h2 { margin-bottom: 8px; }
+    #cardView .viewer-wrap { flex: 1; min-height: 120px; }
+    #cardView .viewer { height: 100%; }
+    .viewer-foot { margin-top: 6px; }
+  }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -347,11 +379,39 @@
       <div class="freq" id="freq"></div>
       <div class="chi" id="chi"></div>
     </section>
+    <footer id="foot">
+  A browser companion to <em>PI-BillionDigits</em>, a VB.NET + GMP app that computes 5 billion digits of π.
+  Everything here runs on your device; nothing is uploaded. ·
+  <a href="https://mikeiem.github.io/CalculatePi-MonteCarlo/">π by Monte Carlo</a>
+</footer>
   </div>
 
   <div class="explore">
     <section class="card" id="cardStream" aria-labelledby="h-stream">
-      <h2 id="h-stream">Digit stream</h2>
+      <div class="cardhead">
+        <h2 id="h-stream">Digit stream</h2>
+        <div class="scontrols">
+          <button class="btn" id="sPlay" title="Play or pause (P)">❚❚ Pause</button>
+          <button class="btn" id="sRestart" title="Restart from 3.14… (R)">⟲ Restart</button>
+          <button class="btn" id="sSlower" title="Slower ([)" aria-label="Slower">−</button>
+          <label><span class="sr-only">Speed</span>
+            <select id="sSpeed" aria-label="Stream speed in digits per second">
+              <option value="10">10/s</option>
+              <option value="100">100/s</option>
+              <option value="1000">1K/s</option>
+              <option value="10000" selected>10K/s</option>
+              <option value="100000">100K/s</option>
+              <option value="1000000">1M/s</option>
+              <option value="10000000">10M/s</option>
+            </select>
+          </label>
+          <button class="btn" id="sFaster" title="Faster (])" aria-label="Faster">+</button>
+          <label title="Colour each digit (K)"><input type="checkbox" id="sRainbow"> Colour</label>
+          <label title="Calm mode: page-by-page steps instead of continuous motion (M)"><input type="checkbox" id="sCalm"> Calm</label>
+          <button class="btn" id="sFull" title="Full screen (Z)">⛶ Full screen</button>
+          <button class="btn" id="sHide" title="Hide or show the stream to give the digit list more room (X)" aria-expanded="true" aria-controls="streamBox">▴ Hide</button>
+        </div>
+      </div>
       <div class="stream-box" id="streamBox">
         <canvas id="streamCanvas" role="img" aria-label="Digits of pi streaming across the screen. Click to pause or play."></canvas>
         <div class="hud" aria-live="off">
@@ -360,59 +420,40 @@
           <span>Running time <b id="hudTime">000.00:00:00.000</b></span>
         </div>
       </div>
-      <div class="scontrols">
-        <button class="btn" id="sPlay" title="Play or pause (P)">❚❚ Pause</button>
-        <button class="btn" id="sRestart" title="Restart from 3.14… (R)">⟲ Restart</button>
-        <button class="btn" id="sSlower" title="Slower ([)" aria-label="Slower">−</button>
-        <label>Speed
-          <select id="sSpeed" aria-label="Stream speed in digits per second">
-            <option value="10">10/s</option>
-            <option value="100">100/s</option>
-            <option value="1000">1K/s</option>
-            <option value="10000" selected>10K/s</option>
-            <option value="100000">100K/s</option>
-            <option value="1000000">1M/s</option>
-            <option value="10000000">10M/s</option>
-          </select>
-        </label>
-        <button class="btn" id="sFaster" title="Faster (])" aria-label="Faster">+</button>
-        <label title="Colour each digit (K)"><input type="checkbox" id="sRainbow"> Colour</label>
-        <label title="Calm mode: page-by-page steps instead of continuous motion (M)"><input type="checkbox" id="sCalm"> Calm</label>
-        <span class="spacer-x"></span>
-        <button class="btn" id="sFull" title="Full screen (Z)">⛶ Full screen</button>
-      </div>
     </section>
 
     <section class="card" id="cardSearch" aria-labelledby="h-search">
-      <h2 id="h-search">Search the digits</h2>
-      <form class="searchrow" id="searchForm" role="search" autocomplete="off">
-        <label class="sr-only" for="q">Digit string to find</label>
-        <input id="q" type="text" inputmode="numeric" placeholder="Any digits, e.g. 271828 or 0314" maxlength="40" enterkeyhint="search">
-        <button class="btn primary" style="flex:0 0 auto">Find</button>
-      </form>
-      <div class="bday">
-        <span>🎂 Find my birthday:</span>
-        <input id="bdate" type="date" aria-label="Birthday">
-        <select id="bfmt" aria-label="Date format">
-          <option value="MMDDYY">MMDDYY</option>
-          <option value="DDMMYY">DDMMYY</option>
-          <option value="MMDDYYYY">MMDDYYYY</option>
-          <option value="DDMMYYYY">DDMMYYYY</option>
-          <option value="YYYYMMDD">YYYYMMDD</option>
-        </select>
-      </div>
-      <div class="result" id="result" aria-live="polite">Positions count from the first digit after the decimal point (3.<u>1</u>415… is position 1).</div>
-      <div class="chips" id="chips"></div>
-      <div class="nav">
-        <button class="btn" id="prevBtn" disabled title="Previous match (Shift+N)">◀ Prev</button>
-        <button class="btn" id="nextBtn" disabled title="Next match (N)">Next ▶</button>
-        <button class="btn" id="feynBtn" title="Jump to the Feynman point (F)">Feynman point</button>
-        <form class="goto" id="gotoForm">
-          <label class="sr-only" for="gotoIn">Go to position</label>
-          <input id="gotoIn" type="text" inputmode="numeric" placeholder="Position…">
-          <button class="btn">Go</button>
+      <h2 id="h-search" class="sr-only">Search the digits</h2>
+      <div class="stools">
+        <form class="searchrow" id="searchForm" role="search" autocomplete="off">
+          <label class="sr-only" for="q">Digit string to find</label>
+          <input id="q" type="text" inputmode="numeric" placeholder="Search digits, e.g. 271828" maxlength="40" enterkeyhint="search">
+          <button class="btn primary">Find</button>
         </form>
+        <div class="bday">
+          <span aria-hidden="true">🎂</span>
+          <input id="bdate" type="date" aria-label="Find my birthday">
+          <select id="bfmt" aria-label="Birthday date format">
+            <option value="MMDDYY">MMDDYY</option>
+            <option value="DDMMYY">DDMMYY</option>
+            <option value="MMDDYYYY">MMDDYYYY</option>
+            <option value="DDMMYYYY">DDMMYYYY</option>
+            <option value="YYYYMMDD">YYYYMMDD</option>
+          </select>
+        </div>
+        <div class="nav">
+          <button class="btn" id="prevBtn" disabled title="Previous match (Shift+N)">◀ Prev</button>
+          <button class="btn" id="nextBtn" disabled title="Next match (N)">Next ▶</button>
+          <button class="btn" id="feynBtn" title="Jump to the Feynman point (F)">Feynman point</button>
+          <form class="goto" id="gotoForm">
+            <label class="sr-only" for="gotoIn">Go to position</label>
+            <input id="gotoIn" type="text" inputmode="numeric" placeholder="Go to position…">
+            <button class="btn">Go</button>
+          </form>
+        </div>
       </div>
+      <div class="result" id="result" aria-live="polite">Type digits to search, or pick your birthday. Positions count from the first digit after the decimal point (3.<u>1</u>415… is position 1).</div>
+      <div class="chips" id="chips"></div>
     </section>
 
     <section class="card" id="cardView" aria-labelledby="h-view">
@@ -433,11 +474,7 @@
   </div>
 </main>
 
-<footer>
-  A browser companion to <em>PI-BillionDigits</em>, a VB.NET + GMP app that computes 5 billion digits of π.
-  Everything here runs on your device; nothing is uploaded. ·
-  <a href="https://mikeiem.github.io/CalculatePi-MonteCarlo/">π by Monte Carlo</a>
-</footer>
+
 
 <div class="overlay" id="help" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
   <div class="dialog">
@@ -465,6 +502,7 @@
       <span><kbd>K</kbd></span><span>Colour each digit</span>
       <span><kbd>M</kbd></span><span>Calm mode: page-by-page steps (on by default if your system asks for reduced motion)</span>
       <span><kbd>Z</kbd></span><span>Full screen stream (<kbd>Esc</kbd> to leave)</span>
+      <span><kbd>X</kbd></span><span>Hide or show the stream, to give the digit list more room</span>
     </div>
     <h3>Mouse and touch</h3>
     <div class="keys">
@@ -1189,6 +1227,16 @@ self.onmessage = function (e) {
       if (document.fullscreenElement) document.exitFullscreen();
       else if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
     });
+    // Hide the stream to give the digit list more room (remembered on this device).
+    function setHidden(h) {
+      box.hidden = h;
+      $("sHide").textContent = h ? "▾ Show stream" : "▴ Hide";
+      $("sHide").setAttribute("aria-expanded", String(!h));
+      try { localStorage.setItem("piExplorer.hideStream", h ? "1" : "0"); } catch (e) { /* ignore */ }
+      if (!h) setTimeout(resize, 0);
+    }
+    $("sHide").addEventListener("click", () => setHidden(!box.hidden));
+    try { if (localStorage.getItem("piExplorer.hideStream") === "1") setHidden(true); } catch (e) { /* ignore */ }
     syncPlay();
     return {
       slower: () => step(-1), faster: () => step(1), toggle,
@@ -1196,6 +1244,7 @@ self.onmessage = function (e) {
       toggleRainbow: () => { $("sRainbow").checked = !$("sRainbow").checked; $("sRainbow").dispatchEvent(new Event("change")); },
       toggleCalm: () => { $("sCalm").checked = !$("sCalm").checked; $("sCalm").dispatchEvent(new Event("change")); },
       full: () => $("sFull").click(),
+      hide: () => $("sHide").click(),
       computeStarted(n, start) {
         computing = { n, start };
         src = ""; complete = false; pos = 0;
@@ -1347,8 +1396,14 @@ self.onmessage = function (e) {
     const glide = () => { if (Math.abs(v) < 0.05) return; setTop(topRow + v); v *= 0.94; requestAnimationFrame(glide); };
     requestAnimationFrame(glide);
   });
-  let resizeT = 0;
-  addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => digits && layoutViewer(false), 120); });
+  // Re-lay out whenever the list's box changes size: window resize, or the stream/search above it growing or shrinking.
+  let resizeT = 0, lastBox = "";
+  new ResizeObserver(() => {
+    const boxSize = viewer.clientWidth + "x" + viewer.clientHeight;
+    if (boxSize === lastBox) return;
+    lastBox = boxSize;
+    clearTimeout(resizeT); resizeT = setTimeout(() => digits && layoutViewer(false), 60);
+  }).observe(viewer);
 
   // ── Search ──
   function clearMatches() { matches = []; matchLen = 0; curMatch = -1; $("chips").innerHTML = ""; updateNav(); render(); }
@@ -1472,6 +1527,7 @@ self.onmessage = function (e) {
     else if (k === "k" || k === "K") stream.toggleRainbow();
     else if (k === "m" || k === "M") stream.toggleCalm();
     else if (k === "z" || k === "Z") stream.full();
+    else if (k === "x" || k === "X") stream.hide();
   });
 
   // Start with something to explore.
