@@ -1,0 +1,1444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0f1e">
+<meta name="description" content="Compute up to 100 million digits of π in your browser with the Chudnovsky algorithm on parallel Web Workers, watch them stream across the screen, verify them, and explore: search for your birthday, find the Feynman point, see digit frequencies.">
+<title>π Digit Explorer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230a0f1e'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23ffd24d' font-family='serif'%3E%CF%80%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0a0f1e;
+    --panel: #121b34;
+    --panel2: #17223f;
+    --line: #26345a;
+    --text: #e8edff;
+    --muted: #8f9cc0;
+    --accent: #ffd24d;
+    --blue: #4c8dff;
+    --good: #3ddc84;
+    --bad: #ff5a6a;
+    --feyn: #c77dff;
+    --lime: #00ff00;          /* the VB.NET app's Color.Lime on black */
+    --mono: Consolas, ui-monospace, "Cascadia Mono", "SF Mono", Menlo, "Liberation Mono", monospace;
+    --radius: 14px;
+    --row-h: 26px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh; min-height: 100dvh;
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background:
+      radial-gradient(1200px 600px at 15% -10%, #1b2a5a 0%, transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, #2a1d4d 0%, transparent 55%),
+      var(--bg);
+    background-attachment: fixed;
+    overflow-x: hidden; overflow-x: clip;
+  }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ── Header ── */
+  .top {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
+    max-width: 1320px; margin: 0 auto;
+  }
+  .logo {
+    flex: none; width: 40px; height: 40px; border-radius: 10px;
+    display: grid; place-items: center;
+    background: linear-gradient(145deg, #1d2a52, #0d1430);
+    border: 1px solid var(--line);
+    font: 700 24px/1 Georgia, "Times New Roman", serif; color: var(--accent);
+  }
+  .titles { min-width: 0; flex: 1; }
+  .titles h1 { margin: 0; font-size: clamp(1.05rem, 3.6vw, 1.35rem); font-weight: 650; line-height: 1.2; }
+  .titles p { margin: 0; color: var(--muted); font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status {
+    flex: none; padding: 6px 12px; border-radius: 999px; font-size: .8rem; font-weight: 600;
+    border: 1px solid var(--line); background: var(--panel); color: var(--muted); white-space: nowrap;
+  }
+  .status.busy { color: var(--accent); border-color: #6b5a1f; }
+  .status.ok { color: var(--good); border-color: #1f6b43; }
+  .status.fail { color: var(--bad); border-color: #7a2532; }
+  .iconbtn {
+    flex: none; width: 40px; height: 40px; border-radius: 50%;
+    border: 1px solid var(--line); background: var(--panel); font-weight: 700; font-size: 1.1rem;
+  }
+  .iconbtn:hover { border-color: var(--accent); color: var(--accent); }
+  @media (max-width: 479px) { .titles p { display: none; } .status { padding: 5px 9px; } }
+
+  /* ── Layout ── */
+  main {
+    max-width: 1320px; margin: 0 auto;
+    padding: 4px max(14px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    display: grid; gap: 14px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side, .explore { display: grid; gap: 14px; min-width: 0; align-content: start; }
+  @media (min-width: 960px) {
+    main { grid-template-columns: 370px minmax(0, 1fr); align-items: start; }
+  }
+  /* Phones and tablets: one column, with the stream right under the compute card. */
+  @media (max-width: 959px) {
+    .side, .explore { display: contents; }
+    #cardCompute { order: 1; } #cardStream { order: 2; } #cardSearch { order: 3; }
+    #cardView { order: 4; } #cardFreq { order: 5; }
+  }
+  .card {
+    background: linear-gradient(180deg, var(--panel2), var(--panel));
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px; min-width: 0;
+  }
+  .card h2 { margin: 0 0 10px; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 650; }
+
+  /* ── Compute card ── */
+  .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .preset {
+    min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: #0e1630;
+    font-weight: 650; font-variant-numeric: tabular-nums; padding: 4px 2px;
+  }
+  .preset[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: #1f1d18; }
+  .preset .warn { color: var(--accent); font-size: .75em; }
+  .preset:disabled { opacity: .5; cursor: default; }
+  .custom { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: .86rem; color: var(--muted); }
+  .custom input {
+    flex: 1; min-width: 0; min-height: 40px; padding: 6px 10px; border-radius: 10px;
+    border: 1px solid var(--line); background: #0b1228; font-family: var(--mono);
+  }
+  .warnbox {
+    margin-top: 10px; padding: 9px 11px; border-radius: 10px; font-size: .84rem;
+    background: #2a2210; border: 1px solid #6b5a1f; color: #ffe9a8;
+  }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .btn {
+    min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line);
+    background: #0e1630; font-weight: 650;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--accent); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary { background: var(--accent); color: #1a1505; border-color: var(--accent); flex: 1; }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn.danger { color: var(--bad); }
+  .progress { margin-top: 12px; }
+  .bar { height: 10px; border-radius: 99px; background: #0b1228; border: 1px solid var(--line); overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--blue), var(--accent)); transition: width .25s; }
+  .phase { display: flex; justify-content: space-between; gap: 8px; font-size: .82rem; color: var(--muted); margin-top: 6px; }
+
+  .phases { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: .82rem; }
+  .phases li { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; align-items: center; color: var(--muted); }
+  .phases .ico { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #3a4870; justify-self: center; }
+  .phases li.run { color: var(--text); }
+  .phases li.run .ico { border-color: var(--accent); background: var(--accent); animation: pulse .9s ease-in-out infinite alternate; }
+  .phases li.done .ico { border: 0; background: none; width: auto; height: auto; }
+  .phases li.done .ico::before { content: "✓"; color: var(--good); font-weight: 700; }
+  .phases li.skip { opacity: .45; }
+  .phases .tm { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .phases .mini { grid-column: 2 / 4; height: 4px; background: #0b1228; border-radius: 4px; overflow: hidden; }
+  .phases .mini > div { height: 100%; width: 0; background: var(--accent); }
+  .phases li:not(.run) .mini { display: none; }
+  @keyframes pulse { from { opacity: .45; transform: scale(.8); } to { opacity: 1; transform: scale(1); } }
+  .workers { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; }
+  .workers span { width: 14px; height: 14px; border-radius: 3px; background: #0b1228; border: 1px solid var(--line); position: relative; overflow: hidden; }
+  .workers span i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--lime); opacity: .8; }
+  .workers span.done i { height: 100% !important; background: var(--good); }
+  .workers-note { font-size: .74rem; color: var(--muted); margin-top: 4px; }
+
+  .stats { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 6px; margin-top: 12px; }
+  .stat { background: #0b1228; border: 1px solid var(--line); border-radius: 10px; padding: 8px 8px; min-width: 0; }
+  .stat b { display: block; font-family: var(--mono); font-size: .92rem; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat span { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .verify { margin-top: 12px; border-radius: 10px; padding: 10px 12px; border: 1px solid var(--line); background: #0b1228; font-size: .85rem; }
+  .verify.ok { border-color: #1f6b43; }
+  .verify.fail { border-color: #7a2532; }
+  .verify .head { font-weight: 700; margin-bottom: 4px; }
+  .verify.ok .head { color: var(--good); }
+  .verify.fail .head { color: var(--bad); }
+  .verify ul { margin: 0; padding-left: 18px; color: var(--muted); }
+  .verify li.bad { color: var(--bad); }
+  .verify code { font-family: var(--mono); color: var(--text); }
+  .breakdown { margin-top: 8px; font-size: .78rem; color: var(--muted); }
+
+  /* ── Digit stream (the VB.NET app's lime-on-black RichTextBox, at warp speed) ── */
+  .stream-box { position: relative; background: #000; border: 1px solid #1d3a1d; border-radius: 10px; overflow: hidden; }
+  .stream-box canvas { display: block; width: 100%; height: clamp(200px, 34vh, 380px); cursor: pointer; touch-action: manipulation; }
+  .stream-box:fullscreen { border: 0; border-radius: 0; display: flex; flex-direction: column; }
+  .stream-box:fullscreen canvas { flex: 1; height: auto; }
+  .hud {
+    display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: space-between;
+    padding: 6px 10px; font-family: var(--mono); font-size: .8rem; color: #7dff7d;
+    background: #020802; border-top: 1px solid #143214;
+  }
+  .hud b { color: var(--lime); font-weight: 600; }
+  .scontrols { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
+  .scontrols .btn { min-height: 40px; padding: 6px 12px; font-size: .88rem; }
+  .scontrols label { display: flex; align-items: center; gap: 6px; font-size: .84rem; color: var(--muted); }
+  .scontrols select {
+    min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #0b1228; padding: 4px 8px; color-scheme: dark;
+  }
+  .scontrols input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--lime); }
+  .scontrols .spacer-x { flex: 1; }
+
+  /* ── Frequencies ── */
+  .freq { display: grid; gap: 5px; }
+  .frow { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: center; font-family: var(--mono); font-size: .82rem; }
+  .frow .track { height: 14px; background: #0b1228; border-radius: 4px; overflow: hidden; position: relative; }
+  .frow .fill { position: absolute; inset: 0 auto 0 0; background: var(--blue); border-radius: 4px; transition: width .4s; }
+  .frow .fill.hi { background: var(--accent); }
+  .frow .num { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; min-width: 11em; }
+  .chi { margin-top: 8px; font-size: .8rem; color: var(--muted); }
+
+  /* ── Search ── */
+  .searchrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  .searchrow input {
+    flex: 1 1 180px; min-width: 0; min-height: 44px; padding: 8px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: #0b1228; font-family: var(--mono); font-size: 1rem;
+  }
+  .searchrow input:focus { border-color: var(--accent); outline: none; }
+  .bday { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: .84rem; color: var(--muted); }
+  .bday input, .bday select {
+    min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #0b1228; padding: 4px 8px;
+    color-scheme: dark;
+  }
+  .result { margin-top: 10px; font-size: .9rem; min-height: 1.4em; }
+  .result b { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    min-height: 34px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
+    background: #0e1630; font-family: var(--mono); font-size: .82rem;
+  }
+  .chip[aria-current="true"] { border-color: var(--accent); color: var(--accent); }
+  .nav { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .nav .btn { min-height: 40px; padding: 6px 12px; font-size: .88rem; }
+  .nav .goto { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+  .nav .goto input {
+    width: 9em; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #0b1228;
+    padding: 4px 8px; font-family: var(--mono);
+  }
+  @media (max-width: 560px) { .nav .goto { margin-left: 0; width: 100%; } .nav .goto input { flex: 1; } }
+
+  /* ── Digit viewer ── */
+  .viewer-wrap { position: relative; }
+  .viewer {
+    height: clamp(300px, 58vh, 720px);
+    overflow-y: auto; overflow-x: hidden; position: relative;
+    background: #070b18; border: 1px solid var(--line); border-radius: 10px;
+    font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
+  .viewer:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .spacer { width: 1px; }
+  .rows { position: absolute; top: 0; left: 0; right: 0; will-change: transform; padding: 0 10px; }
+  .row { height: var(--row-h); line-height: var(--row-h); white-space: pre; }
+  .row .pos { display: inline-block; color: #56628a; text-align: right; margin-right: 12px; user-select: none; }
+  .row .lead { color: var(--accent); }
+  .hit { background: #3d3410; color: var(--accent); border-radius: 3px; box-shadow: 0 0 0 1px #6b5a1f; }
+  .hit.cur { background: var(--accent); color: #1a1505; box-shadow: 0 0 0 2px var(--accent); }
+  .feyn { background: #3a1f55; color: #e9cbff; border-radius: 3px; box-shadow: 0 0 0 1px var(--feyn); }
+  .viewer-foot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .8rem; color: var(--muted); margin-top: 8px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 5px 0 10px; vertical-align: -1px; }
+  .legend .l-hit::before { background: var(--accent); }
+  .legend .l-feyn::before { background: var(--feyn); }
+  .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; text-align: center; padding: 20px; }
+  .empty[hidden] { display: none; }
+  @media (max-width: 479px) { .viewer { font-size: 13.5px; } :root { --row-h: 24px; } }
+
+  footer { max-width: 1320px; margin: 0 auto; padding: 0 16px 26px; color: var(--muted); font-size: .8rem; text-align: center; }
+  footer a { color: var(--blue); }
+
+  /* ── Help overlay ── */
+  .overlay {
+    position: fixed; inset: 0; z-index: 50; display: none; place-items: center; padding: 16px;
+    background: rgba(4, 7, 16, .72); backdrop-filter: blur(3px);
+  }
+  .overlay.open { display: grid; }
+  .dialog {
+    width: min(660px, 100%); max-height: calc(100dvh - 32px); overflow: auto;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 14px;
+  }
+  .dialog h2 { margin: 0 0 4px; font-size: 1.15rem; }
+  .dialog p { color: var(--muted); margin: 6px 0 12px; font-size: .9rem; }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: .9rem; align-items: baseline; }
+  kbd {
+    font-family: var(--mono); font-size: .8rem; padding: 2px 7px; border-radius: 6px; white-space: nowrap;
+    background: #0b1228; border: 1px solid var(--line); border-bottom-width: 2px;
+  }
+  .dialog h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 16px 0 8px; }
+  .dialog .close { float: right; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo" aria-hidden="true">π</div>
+  <div class="titles">
+    <h1>π Digit Explorer</h1>
+    <p>Chudnovsky series · binary splitting · BigInt · parallel Web Workers</p>
+  </div>
+  <div class="status" id="status" role="status" aria-live="polite">Ready</div>
+  <button class="iconbtn" id="helpBtn" aria-label="Help and keyboard shortcuts" title="Help (?)">?</button>
+</header>
+
+<main>
+  <div class="side">
+    <section class="card" id="cardCompute" aria-labelledby="h-compute">
+      <h2 id="h-compute">Compute</h2>
+      <div class="presets" role="group" aria-label="Number of digits">
+        <button class="preset" data-n="1000" aria-label="1,000 digits" aria-pressed="false" title="Key 1">1K</button>
+        <button class="preset" data-n="10000" aria-label="10,000 digits" aria-pressed="true" title="Key 2">10K</button>
+        <button class="preset" data-n="100000" aria-label="100,000 digits" aria-pressed="false" title="Key 3">100K</button>
+        <button class="preset" data-n="1000000" aria-label="1,000,000 digits" aria-pressed="false" title="Key 4">1M</button>
+        <button class="preset" data-n="10000000" aria-label="10,000,000 digits" aria-pressed="false" title="Key 5">10M</button>
+        <button class="preset" data-n="100000000" aria-label="100,000,000 digits (slow, needs lots of memory)" aria-pressed="false" title="Key 6">100M<span class="warn"> ⚠</span></button>
+      </div>
+      <label class="custom">Digits
+        <input id="custom" type="text" inputmode="numeric" value="10,000" aria-label="Number of digits to compute (100 to 100,000,000)">
+      </label>
+      <div class="warnbox" id="warnBig" hidden></div>
+      <div class="actions">
+        <button class="btn primary" id="computeBtn">Compute π</button>
+        <button class="btn danger" id="cancelBtn" disabled>Cancel</button>
+      </div>
+      <div class="progress">
+        <div class="bar" id="bar"><div></div></div>
+        <div class="phase"><span id="phaseText">Idle</span><span id="pctText"></span></div>
+      </div>
+      <ol class="phases" id="phases" aria-label="Computation phases">
+        <li data-ph="series"><span class="ico"></span><span>Series terms (binary splitting)</span><span class="tm"></span><div class="mini"><div></div></div></li>
+        <li data-ph="sqrt"><span class="ico"></span><span>√10005 by Newton's method</span><span class="tm"></span><div class="mini"><div></div></div></li>
+        <li data-ph="merge"><span class="ico"></span><span>Merge partial products</span><span class="tm"></span><div class="mini"><div></div></div></li>
+        <li data-ph="divide"><span class="ico"></span><span>Multiply and divide</span><span class="tm"></span><div class="mini"><div></div></div></li>
+        <li data-ph="convert"><span class="ico"></span><span>Binary → decimal</span><span class="tm"></span><div class="mini"><div></div></div></li>
+      </ol>
+      <div class="workers" id="workers" aria-hidden="true"></div>
+      <div class="workers-note" id="workersNote"></div>
+      <div class="stats">
+        <div class="stat"><span>Digits</span><b id="sDigits">–</b></div>
+        <div class="stat"><span>Elapsed</span><b id="sTime">–</b></div>
+        <div class="stat"><span>Digits/s</span><b id="sRate">–</b></div>
+      </div>
+      <div class="verify" id="verify" aria-live="polite">
+        <div class="head">Not verified yet</div>
+        <div>Results are checked against reference digits built into this page.</div>
+      </div>
+      <div class="breakdown" id="breakdown"></div>
+      <div class="actions">
+        <button class="btn" id="dlBtn" disabled style="flex:1">Download .txt</button>
+      </div>
+    </section>
+
+    <section class="card" id="cardFreq" aria-labelledby="h-freq">
+      <h2 id="h-freq">Digit frequency</h2>
+      <div class="freq" id="freq"></div>
+      <div class="chi" id="chi"></div>
+    </section>
+  </div>
+
+  <div class="explore">
+    <section class="card" id="cardStream" aria-labelledby="h-stream">
+      <h2 id="h-stream">Digit stream</h2>
+      <div class="stream-box" id="streamBox">
+        <canvas id="streamCanvas" role="img" aria-label="Digits of pi streaming across the screen. Click to pause or play."></canvas>
+        <div class="hud" aria-live="off">
+          <span>Digit <b id="hudPos">0</b></span>
+          <span><b id="hudSpeed">10K</b>/s</span>
+          <span>Running time <b id="hudTime">000.00:00:00.000</b></span>
+        </div>
+      </div>
+      <div class="scontrols">
+        <button class="btn" id="sPlay" title="Play or pause (P)">❚❚ Pause</button>
+        <button class="btn" id="sRestart" title="Restart from 3.14… (R)">⟲ Restart</button>
+        <button class="btn" id="sSlower" title="Slower ([)" aria-label="Slower">−</button>
+        <label>Speed
+          <select id="sSpeed" aria-label="Stream speed in digits per second">
+            <option value="10">10/s</option>
+            <option value="100">100/s</option>
+            <option value="1000">1K/s</option>
+            <option value="10000" selected>10K/s</option>
+            <option value="100000">100K/s</option>
+            <option value="1000000">1M/s</option>
+            <option value="10000000">10M/s</option>
+          </select>
+        </label>
+        <button class="btn" id="sFaster" title="Faster (])" aria-label="Faster">+</button>
+        <label title="Colour each digit (K)"><input type="checkbox" id="sRainbow"> Colour</label>
+        <label title="Calm mode: page-by-page steps instead of continuous motion (M)"><input type="checkbox" id="sCalm"> Calm</label>
+        <span class="spacer-x"></span>
+        <button class="btn" id="sFull" title="Full screen (Z)">⛶ Full screen</button>
+      </div>
+    </section>
+
+    <section class="card" id="cardSearch" aria-labelledby="h-search">
+      <h2 id="h-search">Search the digits</h2>
+      <form class="searchrow" id="searchForm" role="search" autocomplete="off">
+        <label class="sr-only" for="q">Digit string to find</label>
+        <input id="q" type="text" inputmode="numeric" placeholder="Any digits, e.g. 271828 or 0314" maxlength="40" enterkeyhint="search">
+        <button class="btn primary" style="flex:0 0 auto">Find</button>
+      </form>
+      <div class="bday">
+        <span>🎂 Find my birthday:</span>
+        <input id="bdate" type="date" aria-label="Birthday">
+        <select id="bfmt" aria-label="Date format">
+          <option value="MMDDYY">MMDDYY</option>
+          <option value="DDMMYY">DDMMYY</option>
+          <option value="MMDDYYYY">MMDDYYYY</option>
+          <option value="DDMMYYYY">DDMMYYYY</option>
+          <option value="YYYYMMDD">YYYYMMDD</option>
+        </select>
+      </div>
+      <div class="result" id="result" aria-live="polite">Positions count from the first digit after the decimal point (3.<u>1</u>415… is position 1).</div>
+      <div class="chips" id="chips"></div>
+      <div class="nav">
+        <button class="btn" id="prevBtn" disabled title="Previous match (Shift+N)">◀ Prev</button>
+        <button class="btn" id="nextBtn" disabled title="Next match (N)">Next ▶</button>
+        <button class="btn" id="feynBtn" title="Jump to the Feynman point (F)">Feynman point</button>
+        <form class="goto" id="gotoForm">
+          <label class="sr-only" for="gotoIn">Go to position</label>
+          <input id="gotoIn" type="text" inputmode="numeric" placeholder="Position…">
+          <button class="btn">Go</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="card" id="cardView" aria-labelledby="h-view">
+      <h2 id="h-view">Digits of π</h2>
+      <div class="viewer-wrap">
+        <div class="viewer" id="viewer" tabindex="0" aria-label="Digits of pi, scrollable" role="region">
+          <div class="spacer" id="spacer"></div>
+          <div class="rows" id="rows"></div>
+        </div>
+        <div class="empty" id="empty">Computing the first digits…</div>
+      </div>
+      <div class="viewer-foot">
+        <span id="viewPos">–</span>
+        <span class="legend"><span class="l-hit">search match</span><span class="l-feyn">Feynman point</span></span>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  A browser companion to <em>PI-BillionDigits</em>, a VB.NET + GMP app that computes 5 billion digits of π.
+  Everything here runs on your device; nothing is uploaded. ·
+  <a href="https://mikeiem.github.io/CalculatePi-MonteCarlo/">π by Monte Carlo</a>
+</footer>
+
+<div class="overlay" id="help" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="dialog">
+    <button class="btn close" id="helpClose" aria-label="Close help">Close</button>
+    <h2 id="helpTitle">π Digit Explorer — help</h2>
+    <p>Pick how many digits to compute and press <b>Compute π</b>. The Chudnovsky series is summed with binary splitting using JavaScript BigInt. Large runs split the series across several Web Workers (one per CPU core), compute √10005 by Newton's method in another worker at the same time, merge the pieces, and convert to decimal in parallel. Ten extra guard digits are computed and dropped, and the result is checked against reference digits stored in the page.</p>
+    <h3>Keyboard</h3>
+    <div class="keys">
+      <span><kbd>?</kbd> <kbd>H</kbd></span><span>Show or hide this help</span>
+      <span><kbd>1</kbd>–<kbd>6</kbd></span><span>Choose 1K, 10K, 100K, 1M, 10M or 100M digits</span>
+      <span><kbd>C</kbd></span><span>Compute π with the chosen digit count</span>
+      <span><kbd>Esc</kbd></span><span>Cancel a running computation · close help · leave a text box</span>
+      <span><kbd>/</kbd> <kbd>S</kbd></span><span>Focus the search box</span>
+      <span><kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></span><span>Next / previous search match</span>
+      <span><kbd>F</kbd></span><span>Jump to the Feynman point (six 9s at position 762)</span>
+      <span><kbd>G</kbd></span><span>Go to a position</span>
+      <span><kbd>V</kbd></span><span>Focus the digit viewer, then use <kbd>↑</kbd> <kbd>↓</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd> <kbd>Home</kbd> <kbd>End</kbd></span>
+      <span><kbd>D</kbd></span><span>Download the digits as a .txt file</span>
+    </div>
+    <h3>Digit stream</h3>
+    <div class="keys">
+      <span><kbd>P</kbd> or click</span><span>Pause / play the stream</span>
+      <span><kbd>[</kbd> <kbd>]</kbd></span><span>Slower / faster (10 to 10 million digits per second)</span>
+      <span><kbd>R</kbd></span><span>Restart from 3.14…</span>
+      <span><kbd>K</kbd></span><span>Colour each digit</span>
+      <span><kbd>M</kbd></span><span>Calm mode: page-by-page steps (on by default if your system asks for reduced motion)</span>
+      <span><kbd>Z</kbd></span><span>Full screen stream (<kbd>Esc</kbd> to leave)</span>
+    </div>
+    <h3>Mouse and touch</h3>
+    <div class="keys">
+      <span>Tap a preset</span><span>Choose digit count, or type any count from 100 to 100,000,000</span>
+      <span>Scroll / swipe</span><span>Move through the digits in the viewer</span>
+      <span>Tap a position chip</span><span>Jump to that match</span>
+      <span>Birthday picker</span><span>Searches your birthday in the chosen date format</span>
+    </div>
+    <h3>Why not a billion?</h3>
+    <p style="margin-top:0">JavaScript BigInt in Chrome, Edge and Node (the V8 engine) is capped at 2<sup>30</sup> bits, about 323 million decimal digits, and Chudnovsky needs numbers several times bigger than the answer. That limits this page to about 100 million digits. A billion digits needs a hand-written big-number library (WebAssembly with NTT multiplication) and more memory than a 4&nbsp;GB WebAssembly page can hold. That's why the desktop VB.NET app uses GMP and disk storage for its 5 billion digits.</p>
+    <h3>Tips</h3>
+    <p style="margin-top:0">A six-digit string appears about once per million digits, so compute 1M or more to find most birthdays in MMDDYY form. Digit counts are exact: the last digit shown is truncated, not rounded.</p>
+  </div>
+</div>
+
+<!-- Web Worker source: turned into a Blob URL so the page stays a single file. One script, several jobs. -->
+<script type="text/plain" id="workerSrc">
+"use strict";
+const C3_24 = 10939058860032000n;            // 640320^3 / 24
+const LOG2_10 = 3.321928094887362;
+
+// Exact bit length by binary search with shifts (cheap: shifts past the top return small numbers).
+function bitLen(n) {
+  if (n < 0n) n = -n;
+  if (n === 0n) return 0;
+  let lo = 0, hi = 1 << 30;
+  while (hi - lo > 1) { const m = (lo + hi) >>> 1; if ((n >> BigInt(m)) === 0n) hi = m; else lo = m; }
+  return hi;
+}
+
+// floor(sqrt(n)) by Newton's method. Recursion supplies a half-precision start, so each level
+// needs one division and one multiplication.
+function isqrt(n, approx) {
+  if (n < 4503599627370496n) {
+    let s = BigInt(Math.floor(Math.sqrt(Number(n))));
+    while (s * s > n) s--;
+    while ((s + 1n) * (s + 1n) <= n) s++;
+    return s;
+  }
+  const b = bitLen(n);
+  if (b <= 4096) {
+    let s = 1n << BigInt((b >> 1) + 1);
+    for (;;) { const t = (s + n / s) >> 1n; if (t >= s) break; s = t; }
+    return s;
+  }
+  const j = Math.floor(b / 4);
+  let s = (isqrt(n >> BigInt(2 * j), approx) + 1n) << BigInt(j);   // good to ~b/4 bits
+  s = (s + n / s) >> 1n;          // one Newton step squares the relative error: now within a few units
+  if (approx) return s;           // the guard digits absorb an error of a few units
+  let r = n - s * s;
+  while (r < 0n) { s--; r += 2n * s + 1n; }
+  while (r > 2n * s) { r -= 2n * s + 1n; s++; }
+  return s;
+}
+
+function terms(D) { return Math.floor(D / 14.181647462725477) + 2; }   // ~14.18 digits per term
+
+// Binary splitting over terms [a, b). P is not needed when b === N.
+function series(a, b, N, report) {
+  const total = b - a;
+  let done = 0, last = 0;
+  function bs(a, b) {
+    if (b - a === 1) {
+      let P, Q;
+      if (a === 0) { P = 1n; Q = 1n; }
+      else {
+        const A = BigInt(a);
+        P = (6n * A - 5n) * (2n * A - 1n) * (6n * A - 1n);
+        Q = A * A * A * C3_24;
+      }
+      let T = P * (13591409n + 545140134n * BigInt(a));
+      if (a & 1) T = -T;
+      done++;
+      return [P, Q, T];
+    }
+    const m = (a + b) >> 1;
+    let L = bs(a, m), R = bs(m, b);
+    const out = [b === N ? 0n : L[0] * R[0], L[1] * R[1], R[1] * L[2] + L[0] * R[2]];
+    L = R = null;
+    if (report && done - last > 300) {
+      const now = performance.now();
+      if (now - report.t > 100) { report.t = now; last = done; report.fn(done / total); }
+    }
+    return out;
+  }
+  return bs(a, b);
+}
+
+// pi * 10^D = 426880 * sqrt(10005 * 10^2D) * Q / T. Q and T are cut down to the precision needed first.
+function finish(Q, T, sq, D) {
+  const W = Math.ceil(D * LOG2_10) + 64;
+  const sh = Math.max(0, bitLen(Q) - W);
+  if (sh) { Q >>= BigInt(sh); T >>= BigInt(sh); }
+  let num = Q * 426880n; Q = null;
+  num *= sq; sq = null;
+  return num / T;
+}
+
+const enc = new TextEncoder();
+// Convert x (width decimal digits, zero-padded) to bytes. Hand off the low halves to other workers.
+function toDecimal(x, width, depth, offset) {
+  while (depth > 0 && width > 200000) {
+    const h = Math.floor(width / 2);
+    const p = 10n ** BigInt(h);
+    const q = x / p;
+    const r = x - q * p;
+    self.postMessage({ type: "split", x: r, width: h, depth: depth - 1, offset: offset + (width - h) });
+    x = q; width -= h; depth--;
+  }
+  let s = x.toString();
+  x = null;
+  if (s.length < width) s = s.padStart(width, "0");
+  const bytes = enc.encode(s);
+  s = null;
+  const counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < bytes.length; i++) counts[bytes[i] - 48]++;
+  self.postMessage({ type: "piece", offset, bytes, counts }, [bytes.buffer]);
+}
+
+self.onmessage = function (e) {
+  const m = e.data;
+  const phase = (p) => self.postMessage({ type: "phase", phase: p });
+  const progress = (frac) => self.postMessage({ type: "progress", frac });
+  try {
+    if (m.cmd === "series") {
+      const r = series(m.a, m.b, m.N, { t: 0, fn: progress });
+      self.postMessage({ type: "part", a: m.a, b: m.b, P: r[0], Q: r[1], T: r[2] });
+    } else if (m.cmd === "merge") {
+      let L = m.L, R = m.R;
+      const last = R.b === m.N;
+      const out = { type: "part", a: L.a, b: R.b, P: last ? 0n : L.P * R.P, Q: L.Q * R.Q, T: R.Q * L.T + L.P * R.T };
+      L = R = m.L = m.R = null;
+      self.postMessage(out);
+    } else if (m.cmd === "sqrt") {
+      self.postMessage({ type: "sqrt", sq: isqrt(10005n * 10n ** BigInt(2 * m.D), true) });
+    } else if (m.cmd === "final") {
+      phase("divide");
+      const x = finish(m.Q, m.T, m.sq, m.D);
+      m.Q = m.T = m.sq = null;
+      phase("convert");
+      toDecimal(x, m.D + 1, m.depth, 0);
+    } else if (m.cmd === "tostr") {
+      toDecimal(m.x, m.width, m.depth, m.offset);
+    } else if (m.cmd === "single") {          // everything in one worker (small runs and the preview)
+      const D = m.D, N = terms(D);
+      phase("series");
+      const r = series(0, N, N, { t: 0, fn: progress });
+      phase("sqrt");
+      const sq = isqrt(10005n * 10n ** BigInt(2 * D), true);
+      phase("divide");
+      const x = finish(r[1], r[2], sq, D);
+      phase("convert");
+      toDecimal(x, D + 1, 0, 0);
+    }
+  } catch (err) {
+    self.postMessage({ type: "error", message: (err && err.message) || String(err) });
+  }
+};
+</script>
+
+<script>
+"use strict";
+(() => {
+  // ── Reference data ──
+  // Digits 1–10,000,000 were computed independently with Machin's formula and matched Chudnovsky exactly.
+  // The 20M–100M checkpoints come from Google's public pi.delivery API, which agreed with the 1M, 10M and 30M values.
+  const REF_1000 =
+    "1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679" +
+    "8214808651328230664709384460955058223172535940812848111745028410270193852110555964462294895493038196" +
+    "4428810975665933446128475648233786783165271201909145648566923460348610454326648213393607260249141273" +
+    "7245870066063155881748815209209628292540917153643678925903600113305305488204665213841469519415116094" +
+    "3305727036575959195309218611738193261179310511854807446237996274956735188575272489122793818301194912" +
+    "9833673362440656643086021394946395224737190702179860943702770539217176293176752384674818467669405132" +
+    "0005681271452635608277857713427577896091736371787214684409012249534301465495853710507922796892589235" +
+    "4201995611212902196086403441815981362977477130996051870721134999999837297804995105973173281609631859" +
+    "5024459455346908302642522308253344685035261931188171010003137838752886587533208381420617177669147303" +
+    "5982534904287554687311595628638823537875937519577818577805321712268066130019278766111959092164201989";
+  // Ten digits ending at each position (positions counted after the decimal point).
+  const CHECKPOINTS = {
+    1000: "2164201989",
+    10000: "5256375678",
+    100000: "5493624646",
+    1000000: "5779458151",
+    10000000: "5348955897",
+    20000000: "8634527644",
+    30000000: "9516277251",
+    50000000: "7945652654",
+    100000000: "0187751592"
+  };
+  const FEYNMAN = 762;
+  const GUARD = 10;
+  const MIN_DIGITS = 100, MAX_DIGITS = 100000000;
+  const PARALLEL_FROM = 200000;     // smaller runs use one worker
+  const PREVIEW_FROM = 3000000;     // bigger runs first compute a quick 1M-digit preview for the stream
+  const PREVIEW_DIGITS = 1000000;
+
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => n.toLocaleString("en-US");
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const CORES = Math.max(2, Math.min(16, navigator.hardwareConcurrency || 4));
+
+  // ── State ──
+  let digits = "";               // decimals only, digits[0] is position 1
+  let selected = 10000;
+  let run = null;                // the computation in progress
+  let workerURL = null;
+  let matches = [], matchLen = 0, curMatch = -1, matchCapped = false;
+
+  // ── Compute controls ──
+  const presets = [...document.querySelectorAll(".preset")];
+  function selectN(n, fromInput) {
+    selected = n;
+    presets.forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.n === n)));
+    if (!fromInput) $("custom").value = fmt(n);
+    const w = $("warnBig");
+    if (n >= 50000000) {
+      w.hidden = false;
+      w.innerHTML = `<strong>Big run:</strong> in testing, 100 million digits took <b>70 seconds</b> on a 20-thread desktop, and the page peaked at about <b>3 GB of memory</b>. Expect several minutes on a laptop with fewer cores. A browser tab can't use much more than about 4 GB, so phones, tablets and low-memory computers will probably run out of memory and reload the page. You can cancel at any time.`;
+    } else if (n >= 5000000) {
+      w.hidden = false;
+      w.innerHTML = `<strong>Heads up:</strong> 10 million digits takes about 5–15 seconds on a desktop and up to a minute on a phone, and uses several hundred MB of memory. You can cancel at any time.`;
+    } else w.hidden = true;
+  }
+  presets.forEach((b) => b.addEventListener("click", () => selectN(+b.dataset.n)));
+  $("custom").addEventListener("input", () => {
+    const v = parseInt($("custom").value.replace(/[^\d]/g, ""), 10);
+    if (v) selectN(Math.min(MAX_DIGITS, Math.max(MIN_DIGITS, v)), true);
+  });
+  $("custom").addEventListener("change", () => selectN(selected));
+
+  function setStatus(text, cls) { const s = $("status"); s.textContent = text; s.className = "status" + (cls ? " " + cls : ""); }
+  function setBar(pct, label) {
+    $("bar").firstElementChild.style.width = pct + "%";
+    if (label != null) $("phaseText").textContent = label;
+    $("pctText").textContent = pct ? Math.floor(pct) + "%" : "";
+  }
+  function fmtTime(ms) {
+    if (ms < 1000) return Math.round(ms) + " ms";
+    if (ms < 60000) return (ms / 1000).toFixed(ms < 10000 ? 2 : 1) + " s";
+    return Math.floor(ms / 60000) + "m " + String(Math.round((ms % 60000) / 1000)).padStart(2, "0") + "s";
+  }
+  function fmtRate(r) {
+    if (r >= 1e6) return (r / 1e6).toFixed(2) + "M";
+    if (r >= 1e3) return (r / 1e3).toFixed(1) + "K";
+    return Math.round(r) + "";
+  }
+  function vbTime(ms) {           // the VB.NET app's "000.00:00:00.000" running-time format
+    const d = Math.floor(ms / 86400000), h = Math.floor(ms / 3600000) % 24, m = Math.floor(ms / 60000) % 60;
+    const s = Math.floor(ms / 1000) % 60, f = Math.floor(ms % 1000);
+    return `${String(d).padStart(3, "0")}.${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(f).padStart(3, "0")}`;
+  }
+
+  // ── Phase list ──
+  const PHASE_NAMES = { series: "Summing the series", sqrt: "Square root of 10005", merge: "Merging partial products", divide: "Multiply and divide", convert: "Converting to decimal" };
+  const phaseEl = (p) => document.querySelector(`#phases li[data-ph="${p}"]`);
+  function phasesReset() {
+    document.querySelectorAll("#phases li").forEach((li) => { li.className = ""; li.querySelector(".tm").textContent = ""; li.querySelector(".mini div").style.width = "0"; });
+  }
+  function phaseSet(p, state, ms) {
+    const li = phaseEl(p);
+    li.className = state;
+    if (ms != null) li.querySelector(".tm").textContent = fmtTime(ms);
+  }
+  function phaseFrac(p, f) { phaseEl(p).querySelector(".mini div").style.width = (Math.min(1, f) * 100).toFixed(1) + "%"; }
+
+  // ── Worker pool ──
+  function newWorker() {
+    workerURL = workerURL || URL.createObjectURL(new Blob([$("workerSrc").textContent], { type: "text/javascript" }));
+    return new Worker(workerURL);
+  }
+  // Every job gets a fresh worker that is terminated as soon as it answers. All workers of a page share
+  // one V8 heap of about 4 GB, so long-lived workers holding garbage from earlier jobs would crash big runs.
+  class Pool {
+    constructor(max, onfail) {
+      this.max = max; this.onfail = onfail; this.dead = false;
+      this.active = new Set(); this.q = [];
+    }
+    run(msg, handler, transfer) {
+      return new Promise((res) => { this.q.push({ msg, handler, res, transfer }); this.pump(); });
+    }
+    pump() {
+      while (!this.dead && this.active.size < this.max && this.q.length) {
+        const job = this.q.shift(), w = newWorker();
+        this.active.add(w);
+        w.onmessage = (e) => this.msg(w, job, e.data);
+        w.onerror = (e) => { e.preventDefault(); this.fail("A worker stopped: " + (e.message || "probably out of memory")); };
+        w.postMessage(job.msg, job.transfer || []);
+        job.msg = null;
+      }
+    }
+    msg(w, job, m) {
+      if (this.dead) return;
+      if (m.type === "error") { this.fail(m.message); return; }
+      if (job.handler) job.handler(m);
+      if (m.type === "part" || m.type === "sqrt" || m.type === "piece") {
+        w.terminate(); this.active.delete(w);
+        job.res(m);
+        this.pump();
+      }
+    }
+    fail(msg) { if (this.dead) return; this.terminate(); if (this.onfail) this.onfail(msg); }
+    terminate() { this.dead = true; this.active.forEach((w) => w.terminate()); this.active.clear(); this.q = []; }
+  }
+
+  // ── Compute ──
+  function compute() {
+    if (run) return;
+    const n = selected;
+    const r = run = { n, D: n + GUARD, start: performance.now(), times: {}, pools: [], preview: null, cancelled: false, frac: 0 };
+    setStatus("Computing…", "busy");
+    $("computeBtn").disabled = true; $("cancelBtn").disabled = false;
+    presets.forEach((b) => (b.disabled = true)); $("custom").disabled = true;
+    $("sDigits").textContent = fmt(n); $("sRate").textContent = "–";
+    r.prevVerify = [$("verify").className, $("verify").innerHTML, $("breakdown").textContent];
+    $("verify").className = "verify";
+    $("verify").innerHTML = `<div class="head">Computing ${fmt(n)} digits…</div><div>The viewer and search use the previous digits until this run finishes.</div>`;
+    $("breakdown").textContent = "";
+    phasesReset(); $("workers").innerHTML = ""; $("workersNote").textContent = "";
+    setBar(0, PHASE_NAMES.series);
+    r.tick = setInterval(() => {
+      const ms = performance.now() - r.start;
+      $("sTime").textContent = fmtTime(ms);
+      for (const p in r.phaseStart) if (r.phaseStart[p] && !r.times[p]) phaseEl(p).querySelector(".tm").textContent = fmtTime(performance.now() - r.phaseStart[p]);
+    }, 100);
+    r.phaseStart = {};
+    stream.computeStarted(n, r.start);
+
+    if (n >= PREVIEW_FROM) startPreview(r);
+    const job = n >= PARALLEL_FROM ? computeParallel(r) : computeSingle(r);
+    job.then((res) => { if (run === r && res) done(r, res); })
+       .catch((err) => { if (run === r) failed(String(err && err.message || err)); });
+  }
+  function begin(r, p) { r.phaseStart[p] = performance.now(); phaseSet(p, "run"); if (["divide", "convert", "merge"].includes(p)) setBar(r.frac, PHASE_NAMES[p]); }
+  function end(r, p) { r.times[p] = performance.now() - r.phaseStart[p]; phaseSet(p, "done", r.times[p]); }
+
+  // Overall progress weights, measured at 10M–100M digits on a multi-core desktop.
+  const W = { series: 40, merge: 15, divide: 15, convert: 30 };
+  function overall(r, stage, f) {
+    const base = { series: 0, merge: W.series, divide: W.series + W.merge, convert: W.series + W.merge + W.divide }[stage];
+    r.frac = Math.max(r.frac, base + W[stage] * Math.min(1, f));
+    setBar(r.frac);
+  }
+
+  function startPreview(r) {
+    const w = newWorker();
+    r.preview = w;
+    const bytes = new Uint8Array(PREVIEW_DIGITS + GUARD + 1);
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === "piece") {
+        bytes.set(m.bytes, m.offset);
+        w.terminate(); r.preview = null;
+        if (run === r) stream.setSource(new TextDecoder().decode(bytes.subarray(1, 1 + PREVIEW_DIGITS)), false);
+      } else if (m.type === "error") { w.terminate(); r.preview = null; }
+    };
+    w.onerror = (e) => { e.preventDefault(); w.terminate(); r.preview = null; };
+    w.postMessage({ cmd: "single", D: PREVIEW_DIGITS + GUARD });
+  }
+
+  function computeSingle(r) {
+    return new Promise((resolve, reject) => {
+      const pool = new Pool(1, reject);
+      r.pools.push(pool);
+      phaseSet("merge", "skip");
+      let cur = null;
+      const out = new Uint8Array(r.D + 1);
+      pool.run({ cmd: "single", D: r.D }, (m) => {
+        if (m.type === "phase") {
+          if (cur) end(r, cur);
+          cur = m.phase; begin(r, cur);
+          overall(r, cur === "sqrt" ? "series" : cur, cur === "sqrt" ? 0.6 : 0);
+        } else if (m.type === "progress") {
+          phaseFrac("series", m.frac); overall(r, "series", m.frac * 0.6);
+        } else if (m.type === "piece") {
+          out.set(m.bytes, m.offset);
+          end(r, "convert");
+          resolve({ bytes: out, counts: m.counts, workers: 1 });
+        }
+      });
+    });
+  }
+
+  async function computeParallel(r) {
+    const D = r.D, N = Math.floor(D / 14.181647462725477) + 2;
+    // Huge runs use fewer workers at once: they all share the page's ~4 GB heap.
+    const conc = r.n >= 50000000 ? Math.min(CORES, 8) : CORES;
+    const pool = new Pool(conc, (msg) => { if (run === r) failed(msg); });
+    r.pools.push(pool);
+    const alive = () => run === r && !pool.dead;
+
+    // Split the terms into one chunk per worker (one worker is kept for √10005).
+    const C = Math.max(1, Math.min(conc - 1, Math.ceil(N / 3000)));
+    const chunks = [];
+    for (let i = 0; i < C; i++) chunks.push([Math.floor(N * i / C), Math.floor(N * (i + 1) / C)]);
+    $("workers").innerHTML = chunks.map(() => "<span><i></i></span>").join("");
+    $("workersNote").textContent = `${C} series workers + 1 for √10005 · ${conc} of ${navigator.hardwareConcurrency || "?"} threads used`;
+    const tiles = [...$("workers").children];
+    const fr = new Array(C).fill(0);
+    const seriesFrac = () => fr.reduce((a, b) => a + b, 0) / C;
+
+    begin(r, "series"); begin(r, "sqrt");
+    let sqrtJob = pool.run({ cmd: "sqrt", D }).then((m) => { if (alive()) end(r, "sqrt"); return m.sq; });
+    const parts = await Promise.all(chunks.map(([a, b], i) =>
+      pool.run({ cmd: "series", a, b, N }, (m) => {
+        if (m.type === "progress") {
+          fr[i] = m.frac; tiles[i].firstChild.style.height = (m.frac * 100).toFixed(0) + "%";
+          phaseFrac("series", seriesFrac()); overall(r, "series", seriesFrac());
+        } else if (m.type === "part") { fr[i] = 1; tiles[i].className = "done"; phaseFrac("series", seriesFrac()); overall(r, "series", seriesFrac()); }
+      })));
+    if (!alive()) return null;
+    end(r, "series");
+
+    // Merge neighbours pairwise, level by level, in parallel.
+    begin(r, "merge");
+    let level = parts.map((m) => ({ a: m.a, b: m.b, P: m.P, Q: m.Q, T: m.T }));
+    parts.length = 0;
+    const totalMerges = Math.max(1, level.length - 1);
+    let merged = 0;
+    while (level.length > 1) {
+      const next = [];
+      for (let i = 0; i < level.length; i += 2) {
+        if (i + 1 >= level.length) { next.push(Promise.resolve(level[i])); continue; }
+        next.push(pool.run({ cmd: "merge", L: level[i], R: level[i + 1], N }).then((m) => {
+          merged++; phaseFrac("merge", merged / totalMerges); overall(r, "merge", merged / totalMerges);
+          return { a: m.a, b: m.b, P: m.P, Q: m.Q, T: m.T };
+        }));
+        level[i] = level[i + 1] = null;
+      }
+      level = await Promise.all(next);
+      if (!alive()) return null;
+    }
+    end(r, "merge");
+    const top = level[0]; level = null;
+    if (!r.times.sqrt) phaseSet("sqrt", "run");
+    let sq = await sqrtJob;
+    sqrtJob = null;
+    if (!alive()) return null;
+
+    // Final multiply/divide in one worker; decimal conversion fans out across workers.
+    const depth = r.n >= 5000000 ? Math.min(3, Math.floor(Math.log2(conc))) : 1;
+    const out = new Uint8Array(D + 1);
+    const counts = new Array(10).fill(0);
+    let remaining = D + 1;
+    return new Promise((resolve) => {
+      const onConv = (m) => {
+        if (m.type === "phase") {
+          if (m.phase === "divide") { begin(r, "divide"); overall(r, "divide", 0); }
+          if (m.phase === "convert") { end(r, "divide"); begin(r, "convert"); overall(r, "convert", 0); }
+        } else if (m.type === "split") {
+          pool.run({ cmd: "tostr", x: m.x, width: m.width, depth: m.depth, offset: m.offset }, onConv);
+        } else if (m.type === "piece") {
+          out.set(m.bytes, m.offset);
+          for (let i = 0; i < 10; i++) counts[i] += m.counts[i];
+          remaining -= m.bytes.length;
+          phaseFrac("convert", 1 - remaining / (D + 1)); overall(r, "convert", 1 - remaining / (D + 1));
+          if (remaining === 0) { end(r, "convert"); resolve({ bytes: out, counts, workers: conc }); }
+        }
+      };
+      pool.run({ cmd: "final", Q: top.Q, T: top.T, sq, D, depth }, onConv);
+      top.P = top.Q = top.T = null; sq = null;      // the worker has its own copies now
+    });
+  }
+
+  function stopRun(r) {
+    clearInterval(r.tick);
+    r.pools.forEach((p) => p.terminate());
+    if (r.preview) { r.preview.terminate(); r.preview = null; }
+    run = null;
+    $("computeBtn").disabled = false; $("cancelBtn").disabled = true;
+    presets.forEach((b) => (b.disabled = false)); $("custom").disabled = false;
+  }
+  function restoreVerify(r) {
+    $("verify").className = r.prevVerify[0]; $("verify").innerHTML = r.prevVerify[1]; $("breakdown").textContent = r.prevVerify[2];
+  }
+  function done(r, res) {
+    const ms = performance.now() - r.start;
+    stopRun(r);
+    setBar(100, "Done");
+    $("sTime").textContent = fmtTime(ms);
+    $("sRate").textContent = fmtRate(r.n / (ms / 1000));
+    const b = res.bytes, n = r.n;
+    const intPart = String.fromCharCode(b[0]);
+    const dec = new TextDecoder();
+    const guard = dec.decode(b.subarray(1 + n));
+    const counts = res.counts.slice();
+    counts[b[0] - 48]--;                                     // the integer part "3"
+    for (let i = 1 + n; i < b.length; i++) counts[b[i] - 48]--;  // dropped guard digits
+    const t = r.times, parts = [];
+    for (const p of ["series", "sqrt", "merge", "divide", "convert"]) if (t[p] != null) parts.push(`${p === "sqrt" ? "√10005" : p} ${fmtTime(t[p])}`);
+    $("breakdown").textContent = `${fmt(Math.floor(r.D / 14.181647462725477) + 2)} series terms · ${res.workers} worker${res.workers > 1 ? "s" : ""} · ${parts.join(" · ")} · guard digits dropped: ${guard}`;
+    loadDigits(dec.decode(b.subarray(1, 1 + n)), counts, intPart, guard, ms);
+  }
+  function failed(msg) {
+    const r = run; if (!r) return;
+    stopRun(r);
+    restoreVerify(r);
+    setStatus("Failed", "fail");
+    setBar(0, msg + (r.n >= 50000000 ? " — this size may need more memory than the browser allows." : ""));
+    stream.computeEnded();
+  }
+  function cancel() {
+    const r = run; if (!r) return false;
+    stopRun(r);
+    restoreVerify(r);
+    setStatus(digits ? "Cancelled" : "Ready");
+    setBar(0, "Cancelled — the previous digits are still shown");
+    $("sTime").textContent = "–";
+    stream.computeEnded();
+    return true;
+  }
+  $("computeBtn").addEventListener("click", compute);
+  $("cancelBtn").addEventListener("click", cancel);
+
+  // ── Verification ──
+  function verify(d, intPart, guard) {
+    const checks = [];
+    checks.push({ ok: intPart === "3", text: `Integer part is <code>${intPart}</code>` });
+    const k = Math.min(d.length, 1000);
+    checks.push({ ok: d.slice(0, k) === REF_1000.slice(0, k), text: `Digits 1–${fmt(k)} match the reference` });
+    const cps = Object.keys(CHECKPOINTS).map(Number).filter((p) => p <= d.length);
+    for (const p of cps) {
+      const got = d.slice(p - 10, p);
+      checks.push({ ok: got === CHECKPOINTS[p], text: `Digits ${fmt(p - 9)}–${fmt(p)}: <code>${got}</code>${got === CHECKPOINTS[p] ? "" : " (expected <code>" + CHECKPOINTS[p] + "</code>)"}` });
+    }
+    if (d.length >= FEYNMAN + 5) {
+      const f = d.slice(FEYNMAN - 1, FEYNMAN + 5);
+      checks.push({ ok: f === "999999", text: `Feynman point at ${FEYNMAN}: <code>${f}</code>` });
+    }
+    const lastChecked = Math.max(k, ...cps);
+    let note = "";
+    if (lastChecked < d.length) note = `<li>Digits after ${fmt(lastChecked)} have no stored reference; they rest on the same computation plus ${guard.length} guard digits.</li>`;
+    if (/^(9{4,}|0{4,})/.test(guard)) note += `<li class="bad">Guard digits <code>${guard}</code> are close to a rounding boundary; the last digit may be off by one.</li>`;
+    const ok = checks.every((c) => c.ok);
+    const v = $("verify");
+    v.className = "verify " + (ok ? "ok" : "fail");
+    v.innerHTML = `<div class="head">${ok ? "✓ PASS — digits verified" : "✗ FAIL — mismatch found"}</div><ul>` +
+      checks.map((c) => `<li class="${c.ok ? "" : "bad"}">${c.ok ? "✓" : "✗"} ${c.text}</li>`).join("") + note + "</ul>";
+    setStatus(ok ? "Verified ✓" : "Failed ✗", ok ? "ok" : "fail");
+    return ok;
+  }
+
+  // ── Frequencies ──
+  function showFreq(counts) {
+    const n = counts.reduce((a, b) => a + b, 0);
+    const max = Math.max(...counts), min = Math.min(...counts);
+    const exp = n / 10;
+    let chi = 0;
+    for (const c of counts) chi += (c - exp) * (c - exp) / exp;
+    $("freq").innerHTML = counts.map((c, i) => {
+      const dev = ((c / n) * 100 - 10).toFixed(4);
+      return `<div class="frow" title="${fmt(c)} times (${(c / n * 100).toFixed(4)}%)"><span>${i}</span>` +
+        `<span class="track"><span class="fill${c === max ? " hi" : ""}" style="width:${(c / max * 100).toFixed(2)}%"></span></span>` +
+        `<span class="num">${fmt(c)} <small>${dev >= 0 ? "+" : ""}${dev}%</small></span></div>`;
+    }).join("");
+    $("chi").innerHTML = `Each digit is expected about ${fmt(Math.round(exp))} times (10%). Spread: ${fmt(min)}–${fmt(max)}. ` +
+      `χ² = ${chi.toFixed(2)} with 9 degrees of freedom — ${chi < 21.67 ? "consistent with" : "unusual for"} uniformly random digits (1% level: 21.67).`;
+  }
+
+  // ── Load results ──
+  function loadDigits(d, counts, intPart, guard, ms) {
+    digits = d;
+    $("empty").hidden = true;
+    $("dlBtn").disabled = false;
+    verify(d, intPart, guard);
+    showFreq(counts);
+    layoutViewer(true);
+    if ($("q").value.trim()) runSearch(false); else clearMatches();
+    stream.setSource(d, true, ms);
+  }
+
+  // ── Digit stream (canvas) ──
+  const SPEEDS = [10, 100, 1000, 10000, 100000, 1000000, 10000000];
+  const stream = (() => {
+    const box = $("streamBox"), cv = $("streamCanvas"), ctx = cv.getContext("2d", { alpha: false });
+    const ONLY = [...Array(10)].map((_, d) => new RegExp(`[^${d}]`, "g"));
+    const RAINBOW = ["#ff5a6a", "#ff9f43", "#ffd24d", "#a3ff4d", "#3ddc84", "#3de0d0", "#4cb8ff", "#7d8bff", "#c77dff", "#ff7dd6"];
+    let src = "", complete = false, pos = 0, speed = 10000, playing = !reduceMotion.matches, calm = reduceMotion.matches, rainbow = false;
+    let W = 0, H = 0, cw = 9, lh = 18, fs = 15, cols = 40, rows = 10, raf = 0, lastT = 0, lastStep = 0, lastHud = 0;
+    let computing = null;          // { n, start } while a run is going
+    let finalMs = 0;
+    $("sCalm").checked = calm;
+
+    function resize() {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = cv.clientWidth; H = cv.clientHeight;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      fs = W < 480 ? 13 : 15;
+      if (document.fullscreenElement === box) fs = W < 900 ? 16 : 20;
+      ctx.font = `${fs}px ${getComputedStyle(document.documentElement).getPropertyValue("--mono")}`;
+      ctx.textBaseline = "top";
+      cw = ctx.measureText("0000000000").width / 10;
+      lh = Math.round(fs * 1.3);
+      cols = Math.max(10, Math.floor((W - 20) / cw));
+      rows = Math.max(3, Math.floor((H - 12) / lh));
+      draw();
+    }
+    // The stream shows the text "3." followed by the digits.
+    function slice(a, b) {
+      let s = "";
+      if (a < 2) { s = "3.".slice(a, Math.min(b, 2)); a = 2; }
+      if (b > a) s += src.slice(a - 2, b - 2);
+      return s;
+    }
+    function draw() {
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+      ctx.font = `${fs}px ${getComputedStyle(document.documentElement).getPropertyValue("--mono")}`;
+      ctx.textBaseline = "top";
+      const x0 = 10, y0 = 6;
+      if (!src) {
+        ctx.fillStyle = "#00ff00";
+        const lines = computing ? [`Starting computation...`, `Computing ${fmt(computing.n)} digits of π`, `First digits arrive in a moment.`] : [`Ready.`];
+        lines.forEach((t, i) => ctx.fillText(t, x0, y0 + i * lh));
+        if (computing && !calm && Math.floor(performance.now() / 500) % 2) ctx.fillRect(x0, y0 + lines.length * lh, cw, lh - 3);
+        updateHud();
+        return;
+      }
+      const shown = Math.min(src.length, Math.floor(pos)) + 2;
+      const lastRow = Math.floor((shown - 1) / cols);
+      const firstRow = Math.max(0, lastRow - rows + 1);
+      for (let r = firstRow; r <= lastRow; r++) {
+        const text = slice(r * cols, Math.min((r + 1) * cols, shown));
+        const y = y0 + (r - firstRow) * lh;
+        const age = lastRow - r;
+        ctx.globalAlpha = calm ? 1 : Math.max(0.28, 1 - age * 0.055);
+        if (rainbow) {
+          // One fillText per digit value, with the other digits blanked to spaces (monospace keeps columns).
+          for (let d = 0; d < 10; d++) { ctx.fillStyle = RAINBOW[d]; ctx.fillText(text.replace(ONLY[d], " "), x0, y); }
+          if (r === 0) { ctx.fillStyle = "#ffffff"; ctx.fillText(text.replace(/[^.]/g, " "), x0, y); }
+        } else {
+          ctx.fillStyle = age === 0 ? "#b6ffb6" : "#00ff00";
+          ctx.fillText(text, x0, y);
+        }
+      }
+      ctx.globalAlpha = 1;
+      // Cursor at the end of the stream (blinking while waiting for more digits).
+      const waiting = !complete && pos >= src.length;
+      if (!calm && (playing || waiting) && (!waiting || Math.floor(performance.now() / 400) % 2)) {
+        const col = shown - lastRow * cols, rr = lastRow - firstRow;
+        ctx.fillStyle = "#00ff00";
+        if (col < cols) ctx.fillRect(x0 + col * cw, y0 + rr * lh, cw * 0.9, lh - 3);
+      }
+      updateHud();
+    }
+    function updateHud(force) {
+      const now = performance.now();
+      if (!force && now - lastHud < 90) return;
+      lastHud = now;
+      const p = src ? Math.min(src.length, Math.floor(pos)) : 0;
+      $("hudPos").textContent = fmt(p) + (src ? " / " + fmt(complete ? src.length : (computing ? computing.n : src.length)) : "");
+      $("hudTime").textContent = vbTime(computing ? now - computing.start : finalMs);
+    }
+    function frame(t) {
+      raf = 0;
+      const dt = Math.min(0.1, lastT ? (t - lastT) / 1000 : 0);
+      lastT = t;
+      if (playing && src) {
+        if (calm) {
+          if (t - lastStep >= 1000) { lastStep = t; pos = Math.min(src.length, pos + Math.max(speed, cols * rows * 0.75)); }
+        } else pos = Math.min(src.length, pos + speed * dt);
+        if (pos >= src.length && complete) { playing = false; syncPlay(); }
+      }
+      draw();
+      if (playing || computing) schedule();
+    }
+    function schedule() { if (!raf) raf = requestAnimationFrame(frame); }
+    function syncPlay() {
+      $("sPlay").textContent = playing ? "❚❚ Pause" : "▶ Play";
+      $("hudSpeed").textContent = speed >= 1e6 ? speed / 1e6 + "M" : speed >= 1e3 ? speed / 1e3 + "K" : String(speed);
+      $("sSpeed").value = String(speed);
+    }
+    function setSpeed(s) { speed = s; syncPlay(); }
+    function toggle() {
+      if (!src) return;
+      if (!playing && pos >= src.length && complete) pos = 0;
+      playing = !playing; lastT = 0; lastStep = 0; syncPlay(); schedule();
+    }
+    new ResizeObserver(() => resize()).observe(cv);
+    document.addEventListener("fullscreenchange", () => setTimeout(resize, 50));
+    cv.addEventListener("click", toggle);
+    $("sPlay").addEventListener("click", toggle);
+    $("sRestart").addEventListener("click", () => { pos = 0; if (src) playing = true; lastT = 0; syncPlay(); schedule(); });
+    $("sSpeed").addEventListener("change", () => setSpeed(+$("sSpeed").value));
+    const step = (d) => setSpeed(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(speed) + d))]);
+    $("sSlower").addEventListener("click", () => step(-1));
+    $("sFaster").addEventListener("click", () => step(1));
+    $("sRainbow").addEventListener("change", () => { rainbow = $("sRainbow").checked; draw(); });
+    $("sCalm").addEventListener("change", () => { calm = $("sCalm").checked; draw(); });
+    $("sFull").addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
+    });
+    syncPlay();
+    return {
+      slower: () => step(-1), faster: () => step(1), toggle,
+      restart: () => $("sRestart").click(),
+      toggleRainbow: () => { $("sRainbow").checked = !$("sRainbow").checked; $("sRainbow").dispatchEvent(new Event("change")); },
+      toggleCalm: () => { $("sCalm").checked = !$("sCalm").checked; $("sCalm").dispatchEvent(new Event("change")); },
+      full: () => $("sFull").click(),
+      computeStarted(n, start) {
+        computing = { n, start };
+        src = ""; complete = false; pos = 0;
+        if (!calm) playing = true;
+        schedule();
+      },
+      computeEnded() {
+        computing = null;
+        if (!src && digits) { src = digits; complete = true; }
+        updateHud(true); draw();
+      },
+      // Preview digits (a prefix of the final result) or the final digits.
+      setSource(s, isFinal, ms) {
+        const keep = src && s.startsWith(src.slice(0, 1000)) ? pos : 0;
+        src = s; complete = !!isFinal; pos = keep;
+        if (isFinal) { computing = null; finalMs = ms || 0; }
+        if (!calm && !reduceMotion.matches) playing = true;
+        lastT = 0; syncPlay(); updateHud(true); schedule();
+      }
+    };
+  })();
+
+  // ── Virtualised digit viewer ──
+  // Very tall content (100M digits) is mapped onto a capped scroll height; wheel, keys and touch then move
+  // by rows directly so scrolling stays fine-grained.
+  const viewer = $("viewer"), spacer = $("spacer"), rowsEl = $("rows");
+  const MAX_SPACER = 8000000;
+  let perRow = 50, rowH = 26, nRows = 0, scale = 1, labelCh = 9, charW = 9, raf = 0;
+  let topRow = 0, progScroll = -10;
+
+  function measure() {
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+    probe.textContent = "0".repeat(100);
+    rowsEl.appendChild(probe);
+    charW = probe.getBoundingClientRect().width / 100 || 9;
+    probe.remove();
+    rowH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--row-h")) || 26;
+    if (innerWidth < 480) rowH = 24;
+  }
+  function layoutViewer(resetScroll) {
+    const keep = resetScroll ? 1 : topPosition();
+    measure();
+    labelCh = Math.max(4, fmt(Math.max(1, digits.length)).length);
+    const avail = viewer.clientWidth - 20 - (labelCh + 1) * charW - 14;
+    const groups = Math.max(1, Math.min(10, Math.floor((avail + charW) / (11 * charW))));
+    perRow = groups * 10;
+    nRows = Math.ceil(digits.length / perRow) + 1;   // row 0 shows "3."
+    const total = nRows * rowH;
+    const h = Math.min(total, MAX_SPACER);
+    spacer.style.height = h + "px";
+    scale = total > MAX_SPACER ? (total - viewer.clientHeight) / (h - viewer.clientHeight) : 1;
+    scrollToPos(keep, false);
+  }
+  const maxTop = () => Math.max(0, nRows - viewer.clientHeight / rowH);
+  function setTop(r) {
+    topRow = Math.max(0, Math.min(maxTop(), r));
+    const st = (topRow * rowH) / scale;
+    progScroll = st;
+    viewer.scrollTop = st;
+    schedule();
+  }
+  function schedule() { if (!raf) raf = requestAnimationFrame(render); }
+  function topPosition() { return Math.max(1, Math.floor(Math.max(0, topRow - 1)) * perRow + 1); }
+  function scrollToPos(pos, center) {
+    // Row r (r >= 1) holds positions (r-1)*perRow+1 … r*perRow.
+    const r = pos <= 0 ? 0 : Math.floor((pos - 1) / perRow) + 1;
+    setTop(center ? r - (viewer.clientHeight / rowH) / 2 + 0.5 : r);
+    render();
+  }
+  function lowerBound(arr, x) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < x) lo = m + 1; else hi = m; } return lo; }
+  function rowHTML(r) {
+    if (r === 0) return `<div class="row"><span class="pos" style="width:${labelCh}ch"> </span><span class="lead">3.</span></div>`;
+    const s = (r - 1) * perRow, e = Math.min(digits.length, s + perRow);
+    if (s >= digits.length) return `<div class="row"></div>`;
+    const mark = new Uint8Array(e - s);               // 0 none, 1 match, 2 current match, 3 Feynman
+    const fs = FEYNMAN - 1;
+    for (let i = Math.max(s, fs); i < Math.min(e, fs + 6); i++) mark[i - s] = 3;
+    if (matches.length) {
+      let k = lowerBound(matches, s - matchLen + 1);
+      for (; k < matches.length && matches[k] < e; k++) {
+        const v = k === curMatch ? 2 : 1;
+        for (let i = Math.max(s, matches[k]); i < Math.min(e, matches[k] + matchLen); i++) if (mark[i - s] < 2 || v === 2) mark[i - s] = v;
+      }
+    }
+    let html = `<div class="row"><span class="pos" style="width:${labelCh}ch">${fmt(s + 1)}</span>`;
+    let cls = 0, buf = "";
+    const flush = () => {
+      if (!buf) return;
+      html += cls === 0 ? buf : `<span class="${cls === 3 ? "feyn" : cls === 2 ? "hit cur" : "hit"}">${buf}</span>`;
+      buf = "";
+    };
+    for (let i = s; i < e; i++) {
+      const c = mark[i - s], gap = i > s && (i - s) % 10 === 0;
+      if (c !== cls) { flush(); if (gap) html += " "; cls = c; }
+      else if (gap) buf += " ";
+      buf += digits[i];
+    }
+    flush();
+    return html + "</div>";
+  }
+  function render() {
+    raf = 0;
+    if (!digits) return;
+    const first = Math.max(0, Math.floor(topRow));
+    const count = Math.ceil(viewer.clientHeight / rowH) + 2;
+    let html = "";
+    for (let r = first; r < Math.min(nRows, first + count); r++) html += rowHTML(r);
+    rowsEl.innerHTML = html;
+    rowsEl.style.transform = `translateY(${viewer.scrollTop - (topRow - first) * rowH}px)`;
+    const a = Math.max(1, (Math.max(1, first) - 1) * perRow + 1);
+    const b = Math.min(digits.length, (first + count - 2) * perRow);
+    $("viewPos").textContent = `Showing positions ${fmt(a)}–${fmt(Math.max(a, b))} of ${fmt(digits.length)}`;
+  }
+  viewer.addEventListener("scroll", () => {
+    if (Math.abs(viewer.scrollTop - progScroll) <= 1.5) return;          // our own setTop
+    progScroll = -10;
+    topRow = Math.min(maxTop(), (viewer.scrollTop * scale) / rowH);     // scrollbar drag or native scroll
+    schedule();
+  }, { passive: true });
+  viewer.addEventListener("wheel", (e) => {
+    if (scale <= 1 || !digits) return;
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? rowH : e.deltaMode === 2 ? viewer.clientHeight : 1;
+    setTop(topRow + (e.deltaY * unit) / rowH);
+  }, { passive: false });
+  viewer.addEventListener("keydown", (e) => {
+    if (scale <= 1 || !digits) return;
+    const page = Math.max(1, Math.floor(viewer.clientHeight / rowH) - 1);
+    const d = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, " ": page }[e.key];
+    if (d != null) { e.preventDefault(); setTop(topRow + d); }
+    else if (e.key === "Home") { e.preventDefault(); setTop(0); }
+    else if (e.key === "End") { e.preventDefault(); setTop(maxTop()); }
+  });
+  let touch = null;
+  viewer.addEventListener("touchstart", (e) => { if (scale > 1) touch = { y: e.touches[0].clientY, top: topRow, t: performance.now(), v: 0 }; }, { passive: true });
+  viewer.addEventListener("touchmove", (e) => {
+    if (!touch) return;
+    e.preventDefault();
+    const y = e.touches[0].clientY, now = performance.now();
+    const newTop = touch.top - (y - touch.y) / rowH;
+    touch.v = (newTop - topRow) / Math.max(1, now - touch.t); touch.t = now;
+    setTop(newTop);
+  }, { passive: false });
+  viewer.addEventListener("touchend", () => {
+    if (!touch) return;
+    let v = touch.v * 16; touch = null;                 // rows per frame
+    if (reduceMotion.matches) return;
+    const glide = () => { if (Math.abs(v) < 0.05) return; setTop(topRow + v); v *= 0.94; requestAnimationFrame(glide); };
+    requestAnimationFrame(glide);
+  });
+  let resizeT = 0;
+  addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => digits && layoutViewer(false), 120); });
+
+  // ── Search ──
+  function clearMatches() { matches = []; matchLen = 0; curMatch = -1; $("chips").innerHTML = ""; updateNav(); render(); }
+  function runSearch(jump = true) {
+    const q = $("q").value.replace(/[^\d]/g, "");
+    if (!q) { clearMatches(); $("result").textContent = "Type some digits to search for."; return; }
+    if (!digits) { $("result").textContent = "Compute some digits first."; return; }
+    const LIMIT = 1000000;
+    const found = [];
+    let i = digits.indexOf(q);
+    while (i !== -1 && found.length < LIMIT) { found.push(i); i = digits.indexOf(q, i + 1); }
+    matchCapped = i !== -1;
+    matches = Int32Array.from(found); matchLen = q.length; curMatch = matches.length ? 0 : -1;
+    const r = $("result");
+    if (!matches.length) {
+      const expect = Math.pow(10, q.length);
+      r.innerHTML = `<b>${q}</b> does not appear in the first ${fmt(digits.length)} digits.` +
+        (expect > digits.length ? ` A ${q.length}-digit string shows up on average once every ${fmt(expect)} digits${digits.length < MAX_DIGITS ? " — try computing more" : ""}.` : "");
+    } else {
+      r.innerHTML = `<b>${q}</b> found <b>${fmt(matches.length)}${matchCapped ? "+" : ""}</b> time${matches.length === 1 ? "" : "s"}; first at position <b>${fmt(matches[0] + 1)}</b>.`;
+    }
+    const chips = [];
+    for (let k = 0; k < Math.min(24, matches.length); k++) chips.push(`<button class="chip" data-k="${k}">${fmt(matches[k] + 1)}</button>`);
+    if (matches.length > 24) chips.push(`<span class="chip" aria-hidden="true">…</span>`);
+    $("chips").innerHTML = chips.join("");
+    updateNav();
+    if (matches.length && jump) goMatch(0); else render();
+  }
+  function updateNav() {
+    $("prevBtn").disabled = matches.length < 2; $("nextBtn").disabled = matches.length < 2;
+    document.querySelectorAll("#chips .chip[data-k]").forEach((c) => c.setAttribute("aria-current", String(+c.dataset.k === curMatch)));
+  }
+  function goMatch(k) {
+    if (!matches.length) return;
+    curMatch = (k + matches.length) % matches.length;
+    updateNav();
+    scrollToPos(matches[curMatch] + 1, true);
+    $("result").querySelector(".nth")?.remove();
+    if (matches.length > 1) $("result").insertAdjacentHTML("beforeend", `<span class="nth"> Showing match ${fmt(curMatch + 1)} at position <b>${fmt(matches[curMatch] + 1)}</b>.</span>`);
+  }
+  $("searchForm").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); });
+  $("chips").addEventListener("click", (e) => { const c = e.target.closest(".chip[data-k]"); if (c) goMatch(+c.dataset.k); });
+  $("prevBtn").addEventListener("click", () => goMatch(curMatch - 1));
+  $("nextBtn").addEventListener("click", () => goMatch(curMatch + 1));
+  $("feynBtn").addEventListener("click", () => {
+    if (!digits) return;
+    if (digits.length < FEYNMAN + 5) { $("result").textContent = `Compute at least ${FEYNMAN + 5} digits to see the Feynman point.`; return; }
+    scrollToPos(FEYNMAN, true);
+    $("result").innerHTML = `The <b>Feynman point</b>: six 9s in a row starting at position <b>${FEYNMAN}</b>. It's named after a popular (possibly apocryphal) story that Richard Feynman wanted to recite π up to here, so he could end with "…nine nine nine nine nine nine, and so on".`;
+  });
+  $("gotoForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const p = parseInt($("gotoIn").value.replace(/[^\d]/g, ""), 10);
+    if (!p || !digits) return;
+    const pos = Math.min(p, digits.length);
+    scrollToPos(pos, true);
+    $("result").innerHTML = `Position <b>${fmt(pos)}</b> is the digit <b>${digits[pos - 1]}</b>${pos < digits.length ? `; ten digits from here: <b>${digits.slice(pos - 1, pos + 9)}</b>` : " (the last digit computed)"}.`;
+  });
+  $("bdate").addEventListener("change", () => {
+    const v = $("bdate").value; if (!v) return;
+    const [Y, M, D] = v.split("-");
+    const map = { MMDDYY: M + D + Y.slice(2), DDMMYY: D + M + Y.slice(2), MMDDYYYY: M + D + Y, DDMMYYYY: D + M + Y, YYYYMMDD: Y + M + D };
+    $("q").value = map[$("bfmt").value];
+    runSearch();
+  });
+  $("bfmt").addEventListener("change", () => { if ($("bdate").value) $("bdate").dispatchEvent(new Event("change")); });
+
+  // ── Download ──
+  $("dlBtn").addEventListener("click", () => {
+    if (!digits) return;
+    const blob = new Blob(["3.", digits, "\n"], { type: "text/plain" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `pi-${digits.length}-digits.txt`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  });
+
+  // ── Help overlay ──
+  let lastFocus = null;
+  function toggleHelp(open) {
+    const h = $("help");
+    open = open ?? !h.classList.contains("open");
+    h.classList.toggle("open", open);
+    if (open) { lastFocus = document.activeElement; $("helpClose").focus(); }
+    else if (lastFocus) lastFocus.focus();
+  }
+  $("helpBtn").addEventListener("click", () => toggleHelp(true));
+  $("helpClose").addEventListener("click", () => toggleHelp(false));
+  $("help").addEventListener("click", (e) => { if (e.target === $("help")) toggleHelp(false); });
+
+  // ── Keyboard ──
+  addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const helpOpen = $("help").classList.contains("open");
+    const t = e.target, typing = t.matches && t.matches("input:not([type=checkbox]), select, textarea");
+    if (e.key === "Escape") {
+      if (helpOpen) { toggleHelp(false); e.preventDefault(); return; }
+      if (document.fullscreenElement) return;           // the browser leaves full screen itself
+      if (cancel()) { e.preventDefault(); return; }
+      if (typing) t.blur();
+      return;
+    }
+    if (helpOpen) { if (e.key === "?" || e.key.toLowerCase() === "h") toggleHelp(false); return; }
+    if (typing) return;
+    const k = e.key;
+    if (k === "?" || k === "h" || k === "H") { toggleHelp(true); e.preventDefault(); }
+    else if (k >= "1" && k <= "6") { if (!run) selectN(+presets[+k - 1].dataset.n); }
+    else if (k === "c" || k === "C") { compute(); e.preventDefault(); }
+    else if (k === "/" || k === "s" || k === "S") { $("q").focus(); $("q").select(); e.preventDefault(); }
+    else if (k === "n") goMatch(curMatch + 1);
+    else if (k === "N") goMatch(curMatch - 1);
+    else if (k === "f" || k === "F") $("feynBtn").click();
+    else if (k === "g" || k === "G") { $("gotoIn").focus(); e.preventDefault(); }
+    else if (k === "v" || k === "V") viewer.focus();
+    else if (k === "d" || k === "D") $("dlBtn").click();
+    else if (k === "p" || k === "P") stream.toggle();
+    else if (k === "[") stream.slower();
+    else if (k === "]") stream.faster();
+    else if (k === "r" || k === "R") stream.restart();
+    else if (k === "k" || k === "K") stream.toggleRainbow();
+    else if (k === "m" || k === "M") stream.toggleCalm();
+    else if (k === "z" || k === "Z") stream.full();
+  });
+
+  // Start with something to explore.
+  selectN(100000);
+  compute();
+})();
+</script>
+</body>
+</html>
