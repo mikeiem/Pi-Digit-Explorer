@@ -166,6 +166,19 @@
   .stream-box canvas { display: block; width: 100%; height: clamp(200px, 34vh, 380px); cursor: pointer; touch-action: manipulation; }
   .stream-box:fullscreen { border: 0; border-radius: 0; display: flex; flex-direction: column; }
   .stream-box:fullscreen canvas { flex: 1; height: auto; }
+  /* iPhone Safari only lets videos go truly full screen, so there the box fills the window instead. */
+  .stream-box.fake-fs {
+    position: fixed; inset: 0; z-index: 1000; border: 0; border-radius: 0; display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .stream-box.fake-fs canvas { flex: 1; height: auto; }
+  html.fs-lock, html.fs-lock body { overflow: hidden; }
+  .fs-exit {
+    display: none; position: absolute; z-index: 2; width: 44px; height: 44px; border-radius: 50%;
+    top: calc(env(safe-area-inset-top) + 10px); right: calc(env(safe-area-inset-right) + 10px);
+    background: rgba(0, 0, 0, .75); color: #7dff7d; border: 1px solid #2a5a2a; font-size: 1.2rem; cursor: pointer;
+  }
+  .stream-box:fullscreen .fs-exit, .stream-box.fake-fs .fs-exit { display: block; }
   .hud {
     display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: space-between;
     padding: 6px 10px; font-family: var(--mono); font-size: .8rem; color: #7dff7d;
@@ -410,6 +423,7 @@
       </div>
       <div class="stream-box" id="streamBox">
         <canvas id="streamCanvas" role="img" aria-label="Digits of pi streaming across the screen. Click to pause or play."></canvas>
+        <button class="fs-exit" id="fsExit" title="Leave full screen (Esc)" aria-label="Leave full screen">✕</button>
         <div class="hud" aria-live="off">
           <span>Digit <b id="hudPos">0</b></span>
           <span><b id="hudSpeed">10K</b>/s</span>
@@ -1122,7 +1136,7 @@ self.onmessage = function (e) {
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       fs = W < 480 ? 13 : 15;
-      if (document.fullscreenElement === box) fs = W < 900 ? 16 : 20;
+      if (isFull()) fs = W < 900 ? 16 : 20;
       ctx.font = `${fs}px ${getComputedStyle(document.documentElement).getPropertyValue("--mono")}`;
       ctx.textBaseline = "top";
       cw = ctx.measureText("0000000000").width / 10;
@@ -1227,7 +1241,9 @@ self.onmessage = function (e) {
       playing = !playing; userPaused = !playing; lastT = 0; lastStep = 0; syncPlay(); draw(); schedule();
     }
     new ResizeObserver(() => resize()).observe(cv);
-    document.addEventListener("fullscreenchange", () => setTimeout(resize, 50));
+    const syncFull = () => { $("sFull").textContent = isFull() ? "⛶ Exit full screen" : "⛶ Full screen"; setTimeout(resize, 50); };
+    document.addEventListener("fullscreenchange", syncFull);
+    document.addEventListener("webkitfullscreenchange", syncFull);
     cv.addEventListener("click", toggle);
     $("sPlay").addEventListener("click", toggle);
     $("sRestart").addEventListener("click", () => { pos = 0; if (src) { playing = true; userPaused = false; } lastT = 0; lastStep = 0; syncPlay(); schedule(); });
@@ -1237,10 +1253,26 @@ self.onmessage = function (e) {
     $("sFaster").addEventListener("click", () => step(1));
     $("sRainbow").addEventListener("change", () => { rainbow = $("sRainbow").checked; draw(); });
     $("sCalm").addEventListener("change", () => { calm = $("sCalm").checked; draw(); });
-    $("sFull").addEventListener("click", () => {
-      if (document.fullscreenElement) document.exitFullscreen();
-      else if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
-    });
+    // Real full screen where the browser allows it (computers, iPad); otherwise (iPhone) fill the window.
+    function realFull() { return document.fullscreenElement || document.webkitFullscreenElement; }
+    function isFull() { return realFull() === box || box.classList.contains("fake-fs"); }
+    function setFake(on) {
+      box.classList.toggle("fake-fs", on);
+      document.documentElement.classList.toggle("fs-lock", on);
+      syncFull();
+    }
+    function toggleFull() {
+      if (box.classList.contains("fake-fs")) return setFake(false);
+      if (realFull()) return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      const req = box.requestFullscreen || box.webkitRequestFullscreen;
+      if (!req) return setFake(true);
+      try {
+        const p = req.call(box);
+        if (p && p.catch) p.catch(() => setFake(true));
+      } catch (e) { setFake(true); }
+    }
+    $("sFull").addEventListener("click", toggleFull);
+    $("fsExit").addEventListener("click", (e) => { e.stopPropagation(); toggleFull(); });
     // Hide the stream to give the digit list more room (remembered on this device).
     function setHidden(h) {
       box.hidden = h;
@@ -1516,7 +1548,8 @@ self.onmessage = function (e) {
     const t = e.target, typing = t.matches && t.matches("input:not([type=checkbox]), select, textarea");
     if (e.key === "Escape") {
       if (helpOpen) { toggleHelp(false); e.preventDefault(); return; }
-      if (document.fullscreenElement) return;           // the browser leaves full screen itself
+      if ($("streamBox").classList.contains("fake-fs")) { $("fsExit").click(); e.preventDefault(); return; }
+      if (document.fullscreenElement || document.webkitFullscreenElement) return;   // the browser leaves full screen itself
       if (cancel()) { e.preventDefault(); return; }
       if (typing) t.blur();
       return;
