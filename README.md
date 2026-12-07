@@ -59,6 +59,8 @@ If your device has **Reduce motion** turned on, the stream starts in calm mode a
 
 The 100-million-digit preset needs a desktop or laptop with plenty of memory. Phones and tablets will probably run out of memory at that size.
 
+**Safari, iPhone and iPad:** Safari's JavaScript engine (which every browser on iPhone and iPad uses) limits a single `BigInt` to about 1 million bits. Computing π to D digits needs numbers about 6.6 × D bits long, so there the page detects the limit and tops out at about **153,000 digits**; the bigger presets are turned off. Use Chrome or Edge on a computer for up to 100 million.
+
 ## About
 
 This is a browser companion to my **VB.NET** app *PI-BillionDigits*, which computes 5 billion digits of π with GMP. The desktop app can't run in a browser, so this page brings the same idea (computing, verifying and streaming π) to any phone, tablet or computer.

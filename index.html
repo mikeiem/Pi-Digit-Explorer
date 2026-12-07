@@ -32,11 +32,7 @@
     min-height: 100vh; min-height: 100dvh;
     color: var(--text);
     font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    background:
-      radial-gradient(1200px 600px at 15% -10%, #1b2a5a 0%, transparent 60%),
-      radial-gradient(900px 500px at 110% 10%, #2a1d4d 0%, transparent 55%),
-      var(--bg);
-    background-attachment: fixed;
+    background: var(--bg);
     overflow-x: hidden; overflow-x: clip;
   }
   button, select, input { font: inherit; color: inherit; }
@@ -694,7 +690,24 @@ self.onmessage = function (e) {
   };
   const FEYNMAN = 762;
   const GUARD = 10;
-  const MIN_DIGITS = 100, MAX_DIGITS = 100000000;
+  // Safari and every browser on iPhone and iPad (they all use WebKit) cap a BigInt at about 1 million bits.
+  // The biggest numbers here are about 2·D·log2(10) bits (the square root and the final multiply), so find
+  // this browser's cap and limit the digit count to fit. ?maxbits=N simulates a cap for testing.
+  const BIGINT_MAX_BITS = (() => {
+    const sim = +new URLSearchParams(location.search).get("maxbits");
+    const fits = (bits) => { if (sim && bits > sim) return false; try { return (1n << BigInt(bits)) > 0n; } catch (e) { return false; } };
+    if (fits(1 << 27)) return Infinity;        // Chrome, Edge (V8): 2^30 bits, enough for 100M digits
+    let lo = 1 << 12, hi = 1 << 27;
+    if (!fits(lo)) return lo;
+    while (hi - lo > 1024) { const mid = (lo + hi) >>> 1; if (fits(mid)) lo = mid; else hi = mid; }
+    return lo;
+  })();
+  const ENGINE_LIMITED = BIGINT_MAX_BITS !== Infinity;
+  const MIN_DIGITS = 100;
+  const MAX_DIGITS = ENGINE_LIMITED
+    ? Math.max(1000, Math.floor((BIGINT_MAX_BITS - 200) / (2 * Math.log2(10)) * 0.98 / 1000) * 1000 - 1000)
+    : 100000000;
+  const presetOk = (b) => +b.dataset.n <= MAX_DIGITS;
   const PARALLEL_FROM = 200000;     // smaller runs use one worker
   const PREVIEW_FROM = 3000000;     // bigger runs first compute a quick 1M-digit preview for the stream
   const PREVIEW_DIGITS = 1000000;
@@ -988,7 +1001,7 @@ self.onmessage = function (e) {
     if (r.preview) { r.preview.terminate(); r.preview = null; }
     run = null;
     $("computeBtn").disabled = false; $("cancelBtn").disabled = true;
-    presets.forEach((b) => (b.disabled = false)); $("custom").disabled = false;
+    presets.forEach((b) => (b.disabled = !presetOk(b))); $("custom").disabled = false;
   }
   function restoreVerify(r) {
     $("verify").className = r.prevVerify[0]; $("verify").innerHTML = r.prevVerify[1]; $("breakdown").textContent = r.prevVerify[2];
@@ -1016,6 +1029,7 @@ self.onmessage = function (e) {
     stopRun(r);
     restoreVerify(r);
     setStatus("Failed", "fail");
+    if (/too big|too large|maximum BigInt/i.test(msg)) msg = `This browser can't handle numbers that big (${msg}). Try fewer digits.`;
     setBar(0, msg + (r.n >= 50000000 ? " — this size may need more memory than the browser allows." : ""));
     stream.computeEnded();
   }
@@ -1511,7 +1525,7 @@ self.onmessage = function (e) {
     if (typing) return;
     const k = e.key;
     if (k === "?" || k === "h" || k === "H") { toggleHelp(true); e.preventDefault(); }
-    else if (k >= "1" && k <= "6") { if (!run) selectN(+presets[+k - 1].dataset.n); }
+    else if (k >= "1" && k <= "6") { if (!run && presetOk(presets[+k - 1])) selectN(+presets[+k - 1].dataset.n); }
     else if (k === "c" || k === "C") { compute(); e.preventDefault(); }
     else if (k === "/" || k === "s" || k === "S") { $("q").focus(); $("q").select(); e.preventDefault(); }
     else if (k === "n") goMatch(curMatch + 1);
@@ -1531,7 +1545,15 @@ self.onmessage = function (e) {
   });
 
   // Start with something to explore.
-  selectN(100000);
+  if (ENGINE_LIMITED) {
+    presets.forEach((b) => { if (!presetOk(b)) { b.disabled = true; b.title = `This browser can compute up to ${fmt(MAX_DIGITS)} digits`; } });
+    $("custom").setAttribute("aria-label", `Number of digits to compute (100 to ${fmt(MAX_DIGITS)})`);
+    const note = document.createElement("div");
+    note.className = "warnbox"; note.id = "engineNote";
+    note.innerHTML = `<strong>This browser tops out at ${fmt(MAX_DIGITS)} digits.</strong> Safari, and every browser on iPhone and iPad, limits a single number to about ${fmt(Math.round(BIGINT_MAX_BITS / 1000) * 1000)} bits, and computing π to D digits needs numbers about 6.6 × D bits long. Chrome or Edge on a Windows, Mac or Linux computer can compute up to 100 million digits.`;
+    $("warnBig").before(note);
+  }
+  selectN(Math.min(100000, MAX_DIGITS));
   compute();
 })();
 </script>
